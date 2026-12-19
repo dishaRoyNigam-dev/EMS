@@ -9,12 +9,12 @@ import Input from '../../components/Input';
 import { useToast } from '../../components/Toast';
 
 const statusColors = {
-  present: 'bg-green-100 text-green-700',
-  absent: 'bg-red-100 text-red-700',
-  'half-day': 'bg-yellow-100 text-yellow-700',
-  leave: 'bg-blue-100 text-blue-700',
-  holiday: 'bg-purple-100 text-purple-700',
-  wfh: 'bg-cyan-100 text-cyan-700',
+  present: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+  absent: 'bg-rose-50 text-rose-700 border border-rose-200/80',
+  'half-day': 'bg-amber-50 text-amber-700 border border-amber-200/80',
+  leave: 'bg-blue-50 text-blue-700 border border-blue-200/80',
+  holiday: 'bg-violet-50 text-violet-700 border border-violet-200/80',
+  wfh: 'bg-cyan-50 text-cyan-700 border border-cyan-200/80',
 };
 
 const fmt = (d) =>
@@ -47,10 +47,10 @@ export default function AdminAttendancePage() {
   const pagination = data?.pagination;
 
   return (
-    <div className="p-8">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Attendance</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Attendance</h1>
           <p className="text-slate-500 text-sm mt-1">
             All employee attendance records
           </p>
@@ -59,14 +59,14 @@ export default function AdminAttendancePage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-3 mb-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-wrap gap-3">
         <select
           value={employeeId}
           onChange={(e) => {
             setEmployeeId(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         >
           <option value="">All Employees</option>
           {employees.map((e) => (
@@ -82,7 +82,7 @@ export default function AdminAttendancePage() {
             setFrom(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         />
         <input
           type="date"
@@ -91,7 +91,7 @@ export default function AdminAttendancePage() {
             setTo(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         />
         <select
           value={status}
@@ -99,7 +99,7 @@ export default function AdminAttendancePage() {
             setStatus(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         >
           <option value="">All Status</option>
           <option value="present">Present</option>
@@ -112,57 +112,57 @@ export default function AdminAttendancePage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 border-b">
-              <tr className="text-left text-slate-500">
-                <th className="px-4 py-3 font-medium">Employee</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Check In</th>
-                <th className="px-4 py-3 font-medium">Check Out</th>
-                <th className="px-4 py-3 font-medium">Hours</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+            <thead className="bg-slate-50/80 border-b border-slate-200">
+              <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3.5">Employee</th>
+                <th className="px-5 py-3.5">Date</th>
+                <th className="px-5 py-3.5">Check In</th>
+                <th className="px-5 py-3.5">Check Out</th>
+                <th className="px-5 py-3.5">Hours</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100">
               {isLoading && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                    Loading...
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                    Loading records...
                   </td>
                 </tr>
               )}
               {!isLoading && records.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                    No records
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                    No attendance records found
                   </td>
                 </tr>
               )}
               {records.map((r) => (
-                <tr key={r._id} className="border-b border-slate-100">
-                  <td className="px-4 py-3 text-slate-800">
+                <tr key={r._id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="px-5 py-3.5 font-medium text-slate-900">
                     {r.employeeId?.firstName} {r.employeeId?.lastName}
-                    <span className="text-xs text-slate-400 ml-2">
+                    <span className="text-xs font-normal text-slate-400 ml-2">
                       {r.employeeId?.employeeId}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{r.date}</td>
-                  <td className="px-4 py-3 text-slate-600">{fmt(r.checkIn)}</td>
-                  <td className="px-4 py-3 text-slate-600">{fmt(r.checkOut)}</td>
-                  <td className="px-4 py-3 text-slate-600">{r.workHours}h</td>
-                  <td className="px-4 py-3">
+                  <td className="px-5 py-3.5 text-slate-600">{r.date}</td>
+                  <td className="px-5 py-3.5 text-slate-600">{fmt(r.checkIn)}</td>
+                  <td className="px-5 py-3.5 text-slate-600">{fmt(r.checkOut)}</td>
+                  <td className="px-5 py-3.5 text-slate-600 font-medium">{r.workHours}h</td>
+                  <td className="px-5 py-3.5">
                     <span
-                      className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        statusColors[r.status] || 'bg-slate-100'
+                      className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
+                        statusColors[r.status] || 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       {r.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-5 py-3.5 text-right">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -178,8 +178,8 @@ export default function AdminAttendancePage() {
         </div>
 
         {pagination && pagination.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-sm">
-            <p className="text-slate-500">
+          <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between text-sm bg-slate-50/50">
+            <p className="text-slate-500 text-xs">
               Page {pagination.page} of {pagination.totalPages} —{' '}
               {pagination.total} total
             </p>
@@ -265,14 +265,14 @@ function MarkAttendanceModal({ open, onClose, employees }) {
     <Modal open={open} onClose={onClose} title="Mark Attendance">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
+          <label className="block text-xs font-medium text-slate-700 mb-1.5">
             Employee *
           </label>
           <select
             required
             value={form.employeeId}
             onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
           >
             <option value="">Select employee</option>
             {employees.map((e) => (
@@ -307,13 +307,13 @@ function MarkAttendanceModal({ open, onClose, employees }) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
+          <label className="block text-xs font-medium text-slate-700 mb-1.5">
             Status
           </label>
           <select
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
           >
             <option value="present">Present</option>
             <option value="absent">Absent</option>
@@ -397,13 +397,13 @@ function EditAttendanceModal({ record, onClose }) {
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">
+          <label className="block text-xs font-medium text-slate-700 mb-1.5">
             Status
           </label>
           <select
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
           >
             <option value="present">Present</option>
             <option value="absent">Absent</option>

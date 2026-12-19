@@ -1,15 +1,14 @@
 import { useState } from 'react';
-import { useEmployees, useToggleEmployeeStatus } from '../../features/employees/hooks';
-import { useDepartments } from '../../features/employees/hooks';
+import { useEmployees, useToggleEmployeeStatus, useDepartments } from '../../features/employees/hooks';
 import Button from '../../components/Button';
 import EmployeeFormModal from '../../features/employees/EmployeeFormModal';
 import { useToast } from '../../components/Toast';
 
 const statusBadge = {
-  active: 'bg-green-100 text-green-700',
-  inactive: 'bg-slate-100 text-slate-600',
-  resigned: 'bg-yellow-100 text-yellow-700',
-  terminated: 'bg-red-100 text-red-700',
+  active: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+  inactive: 'bg-slate-100 text-slate-600 border border-slate-200/80',
+  resigned: 'bg-amber-50 text-amber-700 border border-amber-200/80',
+  terminated: 'bg-rose-50 text-rose-700 border border-rose-200/80',
 };
 
 export default function EmployeesPage() {
@@ -65,10 +64,10 @@ export default function EmployeesPage() {
   };
 
   return (
-    <div className="p-8">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Employees</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Employees</h1>
           <p className="text-slate-500 text-sm mt-1">
             Manage all employees in the organisation
           </p>
@@ -84,18 +83,18 @@ export default function EmployeesPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-3 mb-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-wrap gap-3">
         <input
           type="text"
           placeholder="Search by name, email, ID..."
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-64 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm w-full sm:w-64 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         />
         <select
           value={departmentId}
           onChange={(e) => onDeptChange(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         >
           <option value="">All Departments</option>
           {departments.map((d) => (
@@ -107,7 +106,7 @@ export default function EmployeesPage() {
         <select
           value={status}
           onChange={(e) => onStatusChange(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
         >
           <option value="">All Status</option>
           <option value="active">Active</option>
@@ -118,71 +117,71 @@ export default function EmployeesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200">
-              <tr className="text-left text-slate-500">
-                <th className="px-4 py-3 font-medium">Employee</th>
-                <th className="px-4 py-3 font-medium">ID</th>
-                <th className="px-4 py-3 font-medium">Department</th>
-                <th className="px-4 py-3 font-medium">Designation</th>
-                <th className="px-4 py-3 font-medium">Role</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+            <thead className="bg-slate-50/80 border-b border-slate-200">
+              <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3.5">Employee</th>
+                <th className="px-5 py-3.5">ID</th>
+                <th className="px-5 py-3.5">Department</th>
+                <th className="px-5 py-3.5">Designation</th>
+                <th className="px-5 py-3.5">Role</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100">
               {isLoading && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                    Loading...
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                    Loading employees...
                   </td>
                 </tr>
               )}
               {!isLoading && employees.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
                     No employees found
                   </td>
                 </tr>
               )}
               {employees.map((emp) => (
-                <tr key={emp._id} className="border-b border-slate-100 hover:bg-slate-50">
-                  <td className="px-4 py-3">
+                <tr key={emp._id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="px-5 py-3.5">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-medium">
+                      <div className="w-9 h-9 rounded-full bg-[#181548]/10 text-[#181548] flex items-center justify-center text-xs font-semibold shrink-0">
                         {emp.firstName?.[0]}
                         {emp.lastName?.[0]}
                       </div>
                       <div>
-                        <p className="font-medium text-slate-800">
+                        <p className="font-medium text-slate-900">
                           {emp.firstName} {emp.lastName}
                         </p>
                         <p className="text-xs text-slate-500">{emp.email}</p>
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{emp.employeeId}</td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-5 py-3.5 text-slate-600 font-mono text-xs">{emp.employeeId}</td>
+                  <td className="px-5 py-3.5 text-slate-600">
                     {emp.departmentId?.name || '—'}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-5 py-3.5 text-slate-600">
                     {emp.designation || '—'}
                   </td>
-                  <td className="px-4 py-3 text-slate-600 capitalize">
+                  <td className="px-5 py-3.5 text-slate-600 capitalize">
                     {emp.role?.replace('_', ' ')}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-5 py-3.5">
                     <span
-                      className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        statusBadge[emp.status] || 'bg-slate-100'
+                      className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
+                        statusBadge[emp.status] || 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       {emp.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -209,8 +208,8 @@ export default function EmployeesPage() {
 
         {/* Pagination */}
         {pagination && pagination.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-sm">
-            <p className="text-slate-500">
+          <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between text-sm bg-slate-50/50">
+            <p className="text-slate-500 text-xs">
               Page {pagination.page} of {pagination.totalPages} —{' '}
               {pagination.total} total
             </p>

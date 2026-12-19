@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useDepartments, useCreateDepartment, useUpdateDepartment, useDeleteDepartment } from '../../features/employees/hooks';
+import {
+  useDepartments,
+  useCreateDepartment,
+  useUpdateDepartment,
+  useDeleteDepartment,
+} from '../../features/employees/hooks';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import Input from '../../components/Input';
@@ -16,7 +21,12 @@ export default function DepartmentsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
 
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm();
 
   const openCreate = () => {
     setEditing(null);
@@ -56,10 +66,10 @@ export default function DepartmentsPage() {
   };
 
   return (
-    <div className="p-8">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Departments</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Departments</h1>
           <p className="text-slate-500 text-sm mt-1">
             Organise your organisation into departments
           </p>
@@ -67,48 +77,59 @@ export default function DepartmentsPage() {
         <Button onClick={openCreate}>+ Add Department</Button>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200">
-            <tr className="text-left text-slate-500">
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Description</th>
-              <th className="px-4 py-3 font-medium">Employees</th>
-              <th className="px-4 py-3 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && (
-              <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
-                  Loading...
-                </td>
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50/80 border-b border-slate-200">
+              <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="px-5 py-3.5">Name</th>
+                <th className="px-5 py-3.5">Description</th>
+                <th className="px-5 py-3.5">Employees</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
-            )}
-            {!isLoading && departments.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
-                  No departments yet
-                </td>
-              </tr>
-            )}
-            {departments.map((dept) => (
-              <tr key={dept._id} className="border-b border-slate-100 hover:bg-slate-50">
-                <td className="px-4 py-3 font-medium text-slate-800">{dept.name}</td>
-                <td className="px-4 py-3 text-slate-600">{dept.description || '—'}</td>
-                <td className="px-4 py-3 text-slate-600">{dept.employeeCount || 0}</td>
-                <td className="px-4 py-3 text-right whitespace-nowrap">
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(dept)}>
-                    Edit
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => handleDelete(dept)}>
-                    Delete
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {isLoading && (
+                <tr>
+                  <td colSpan={4} className="px-5 py-12 text-center text-slate-400">
+                    Loading departments...
+                  </td>
+                </tr>
+              )}
+              {!isLoading && departments.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-5 py-12 text-center text-slate-400">
+                    No departments yet
+                  </td>
+                </tr>
+              )}
+              {departments.map((dept) => (
+                <tr key={dept._id} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="px-5 py-3.5 font-medium text-slate-900">{dept.name}</td>
+                  <td className="px-5 py-3.5 text-slate-600">{dept.description || '—'}</td>
+                  <td className="px-5 py-3.5">
+                    <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
+                      {dept.employeeCount || 0}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(dept)}>
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                      onClick={() => handleDelete(dept)}
+                    >
+                      Delete
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <Modal
@@ -123,13 +144,13 @@ export default function DepartmentsPage() {
             error={errors.name?.message}
           />
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
               Description
             </label>
             <textarea
               rows={3}
               {...register('description')}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#181548]/20 focus:border-[#181548]"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
