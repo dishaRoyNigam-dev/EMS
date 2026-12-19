@@ -26,6 +26,20 @@ const nav = [
   { to: '/me/directory', label: 'Directory', icon: IconDirectory },
 ];
 
+const portalLabelFor = (role) =>
+  role === 'admin'
+    ? 'Admin Portal'
+    : role === 'team_lead'
+    ? 'Team Lead Portal'
+    : 'Employee Portal';
+
+const roleBadgeFor = (role) =>
+  role === 'admin'
+    ? 'Admin'
+    : role === 'team_lead'
+    ? 'Team Lead'
+    : 'Employee';
+
 export default function EmployeeLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -46,6 +60,9 @@ export default function EmployeeLayout() {
     .slice(0, 2)
     .toUpperCase();
 
+  const portalLabel = portalLabelFor(user?.role);
+  const roleBadge = roleBadgeFor(user?.role);
+
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#181548] text-white">
       <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
@@ -58,7 +75,7 @@ export default function EmployeeLayout() {
               EMS
             </span>
             <span className="text-[11px] text-[#b7b4d9] mt-1 block">
-              Employee Portal
+              {portalLabel}
             </span>
           </div>
         </div>
@@ -152,7 +169,7 @@ export default function EmployeeLayout() {
             <span className="font-bold text-slate-900 text-base">EMS</span>
           </div>
           <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#181548]/10 text-[#181548]">
-            Employee
+            {roleBadge}
           </span>
         </header>
 

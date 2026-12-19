@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  IconBuilding,
   IconCalendar,
   IconClock,
   IconClose,
@@ -13,29 +12,62 @@ import {
   IconMegaphone,
   IconMenu,
   IconSalary,
-  IconSettings,
   IconTasks,
-  IconUsers,
 } from '../components/Icons';
 
-const nav = [
-  { to: '/admin', label: 'Dashboard', icon: IconDashboard, end: true },
-  { to: '/admin/employees', label: 'Employees', icon: IconUsers },
-  { to: '/admin/departments', label: 'Departments', icon: IconBuilding },
-  { to: '/admin/attendance', label: 'Attendance', icon: IconClock },
-  { to: '/admin/leaves', label: 'Leaves', icon: IconCalendar },
-  { to: '/admin/tasks', label: 'Tasks', icon: IconTasks },
-  { to: '/admin/salaries', label: 'Salaries', icon: IconSalary },
-  { to: '/admin/announcements', label: 'Announcements', icon: IconMegaphone },
-  { to: '/admin/holidays', label: 'Holidays', icon: IconHoliday },
-  { to: '/admin/directory', label: 'Directory', icon: IconDirectory },
-  { to: '/admin/settings', label: 'Settings', icon: IconSettings },
+// 🔧 Inline icons — Icons.jsx pe depend nahi karte (crash-proof)
+const IconUsers = ({ className = 'w-[18px] h-[18px]' }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </svg>
+);
+
+const IconDepartment = ({ className = 'w-[18px] h-[18px]' }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
+    <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+    <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+    <path d="M10 6h4" /><path d="M10 10h4" /><path d="M10 14h4" /><path d="M10 18h4" />
+  </svg>
+);
+
+const IconSettings = ({ className = 'w-[18px] h-[18px]' }) => (
+  <svg className={className} fill="none" stroke="currentColor" strokeWidth={1.75} viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+// 🔒 Role-based nav — Admin ko sab, Team Lead ko sirf allowed
+const ALL_NAV = [
+  { to: '/admin', label: 'Dashboard', icon: IconDashboard, end: true, roles: ['admin', 'team_lead'] },
+  { to: '/admin/employees', label: 'Employees', icon: IconUsers, roles: ['admin', 'team_lead'] },
+  { to: '/admin/departments', label: 'Departments', icon: IconDepartment, roles: ['admin'] },
+  { to: '/admin/attendance', label: 'Attendance', icon: IconClock, roles: ['admin', 'team_lead'] },
+  { to: '/admin/leaves', label: 'Leaves', icon: IconCalendar, roles: ['admin', 'team_lead'] },
+  { to: '/admin/tasks', label: 'Tasks', icon: IconTasks, roles: ['admin', 'team_lead'] },
+  { to: '/admin/salaries', label: 'Salaries', icon: IconSalary, roles: ['admin', 'team_lead'] },
+  { to: '/admin/announcements', label: 'Announcements', icon: IconMegaphone, roles: ['admin'] },
+  { to: '/admin/holidays', label: 'Holidays', icon: IconHoliday, roles: ['admin', 'team_lead'] },
+  { to: '/admin/directory', label: 'Directory', icon: IconDirectory, roles: ['admin', 'team_lead'] },
+  { to: '/admin/settings', label: 'Settings', icon: IconSettings, roles: ['admin'] },
 ];
+
+const portalLabelFor = (role) =>
+  role === 'admin' ? 'Admin Portal' : 'Team Lead Portal';
+
+const roleBadgeFor = (role) =>
+  role === 'admin' ? 'Admin' : 'Team Lead';
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const nav = ALL_NAV.filter((item) => item.roles.includes(user?.role));
 
   const handleLogout = async () => {
     await logout();
@@ -52,22 +84,23 @@ export default function AdminLayout() {
     .slice(0, 2)
     .toUpperCase();
 
+  const portalLabel = portalLabelFor(user?.role);
+  const roleBadge = roleBadgeFor(user?.role);
+
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#181548] text-white">
       <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-sm font-bold tracking-tight">
-              E
-            </div>
-            <div>
-              <span className="font-bold text-base tracking-tight block leading-none">
-                EMS
-              </span>
-              <span className="text-[11px] text-[#b7b4d9] capitalize mt-1 block">
-                {user?.role?.replace('_', ' ') || 'Admin'} Portal
-              </span>
-            </div>
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-sm font-bold tracking-tight">
+            E
+          </div>
+          <div>
+            <span className="font-bold text-base tracking-tight block leading-none">
+              EMS
+            </span>
+            <span className="text-[11px] text-[#b7b4d9] mt-1 block">
+              {portalLabel}
+            </span>
           </div>
         </div>
         <button
@@ -159,8 +192,8 @@ export default function AdminLayout() {
             </button>
             <span className="font-bold text-slate-900 text-base">EMS</span>
           </div>
-          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#181548]/10 text-[#181548] capitalize">
-            {user?.role?.replace('_', ' ') || 'Admin'}
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#181548]/10 text-[#181548]">
+            {roleBadge}
           </span>
         </header>
 

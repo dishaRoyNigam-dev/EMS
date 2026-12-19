@@ -8,6 +8,7 @@ import {
   IconEyeOff,
   IconShield,
   IconUser,
+  IconUsers,
 } from '../components/Icons';
 
 const homeFor = (role) =>
@@ -19,6 +20,12 @@ const PORTALS = [
     title: 'Admin Portal',
     description: 'Manage workforce, attendance, payroll & settings',
     icon: IconShield,
+  },
+  {
+    id: 'team_lead',
+    title: 'Team Lead Portal',
+    description: 'Manage your team, assign tasks & approve leaves',
+    icon: IconUsers,
   },
   {
     id: 'employee',
@@ -34,14 +41,13 @@ export default function LoginPage() {
   const location = useLocation();
   const from = location.state?.from?.pathname;
 
-  const [selectedPortal, setSelectedPortal] = useState(null); // null | 'admin' | 'employee'
+  const [selectedPortal, setSelectedPortal] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Already logged in → redirect
   useEffect(() => {
     if (!loading && user) {
       navigate(from || homeFor(user.role), { replace: true });
@@ -160,7 +166,12 @@ export default function LoginPage() {
               </h2>
               <p className="text-sm text-slate-500 mt-1">
                 Enter your credentials to access your{' '}
-                {selectedPortal === 'admin' ? 'admin' : 'employee'} workspace.
+                {selectedPortal === 'admin'
+                  ? 'admin'
+                  : selectedPortal === 'team_lead'
+                  ? 'team lead'
+                  : 'employee'}{' '}
+                workspace.
               </p>
 
               {error && (
@@ -224,16 +235,31 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              {selectedPortal === 'admin' && (
+              {(selectedPortal === 'admin' || selectedPortal === 'team_lead') && (
                 <div className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500">
-                  Demo admin:{' '}
-                  <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                    admin@ems.com
-                  </code>{' '}
-                  /{' '}
-                  <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
-                    Admin@123
-                  </code>
+                  {selectedPortal === 'admin' ? (
+                    <>
+                      Demo admin:{' '}
+                      <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                        admin@ems.com
+                      </code>{' '}
+                      /{' '}
+                      <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                        Admin@123
+                      </code>
+                    </>
+                  ) : (
+                    <>
+                      Demo team lead:{' '}
+                      <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                        lead@ems.com
+                      </code>{' '}
+                      /{' '}
+                      <code className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                        Lead@123
+                      </code>
+                    </>
+                  )}
                 </div>
               )}
 
