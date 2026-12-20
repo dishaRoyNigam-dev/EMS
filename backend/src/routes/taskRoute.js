@@ -11,29 +11,34 @@ import {
   commentSchema,
   listTasksSchema,
   idParamSchema,
+  downloadSchema,
 } from '../validators/taskValidator.js';
 
 const router = Router();
 router.use(protect);
 
-// Employee view (own tasks)
+const lead = requireRole('admin', 'team_lead');
+
+// Everyone (receive / work / comment)
 router.get('/my', ctrl.myTasks);
 router.patch('/:id/status', validate(updateStatusSchema), ctrl.updateStatus);
 router.post('/:id/comments', validate(commentSchema), ctrl.addComment);
-router.post('/:id/attachments', uploadTaskFiles, ctrl.addAttachments);
+// authorize BEFORE multer so unauthorised callers never write files
+router.post('/:id/attachments', validate(idParamSchema), ctrl.authorizeUpload, uploadTaskFiles, ctrl.addAttachments);
+router.get('/:id/attachments/:filename', validate(downloadSchema), ctrl.downloadAttachment);
 
-// Admin + Team Lead
-router.get('/', requireRole('admin', 'team_lead'), validate(listTasksSchema), ctrl.listTasks);
+// Admin + Team Lead (assign / manage / review) — fine-grained rules live in utils/permissions.js
+router.get('/', lead, validate(listTasksSchema), ctrl.listTasks);
 router.get('/team', requireRole('team_lead'), ctrl.teamTasks);
-router.post('/', requireRole('admin', 'team_lead'), validate(createTaskSchema), ctrl.createTask);
-router.put('/:id', requireRole('admin', 'team_lead'), validate(updateTaskSchema), ctrl.updateTask);
-router.patch('/:id/review', requireRole('admin', 'team_lead'), validate(reviewTaskSchema), ctrl.reviewTask);
-router.patch('/:id/cancel', requireRole('admin', 'team_lead'), validate(idParamSchema), ctrl.cancelTask);
+router.post('/', lead, validate(createTaskSchema), ctrl.createTask);
+router.put('/:id', lead, validate(updateTaskSchema), ctrl.updateTask);
+router.patch('/:id/review', lead, validate(reviewTaskSchema), ctrl.reviewTask);
+router.patch('/:id/cancel', lead, validate(idParamSchema), ctrl.cancelTask);
 
 // Admin only
 router.delete('/:id', requireRole('admin'), validate(idParamSchema), ctrl.deleteTask);
 
-// Detail — anyone with access (controller checks)
+// Detail — controller checks visibility
 router.get('/:id', validate(idParamSchema), ctrl.getTask);
 
 export default router;

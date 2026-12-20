@@ -1,12 +1,14 @@
 {
-   "name": "ems-backend",
+  "name": "ems-backend",
   "version": "1.0.0",
   "main": "server.js",
   "type": "module",
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
-    "seed": "node src/seeders/seedAdmin.js"
+    "seed": "node src/seeders/seedAdmin.js",
+    "reset-admin": "node src/seeders/resetAdminPassword.js",
+    "test": "NODE_ENV=test node --test --test-concurrency=1 tests/*.test.js"
   },
   "keywords": [],
   "author": "",
@@ -30,6 +32,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "supertest": "^7.1.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

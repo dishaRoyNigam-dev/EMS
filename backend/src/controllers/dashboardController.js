@@ -5,38 +5,29 @@ import LeaveBalance from '../models/LeaveBalance.js';
 import Task from '../models/Task.js';
 import Announcement from '../models/Announcement.js';
 import Holiday from '../models/Holiday.js';
-import ApiError from '../utils/ApiError.js';
+import Department from '../models/Department.js';
 import catchAsync from '../utils/catchAsync.js';
+import { needEmployee } from '../middlewares/authMiddleware.js';
+import { getTeamMemberIds, getScopedEmployeeIds, taskScopeFilter } from '../utils/scopeHelper.js';
+import { ROLES } from '../utils/permissions.js';
+import { dateStr, todayUTC } from '../utils/dates.js';
 
-const getDateString = (d = new Date()) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
+const OPEN = ['pending', 'in-progress', 'rejected'];
 
-// GET /api/dashboard/admin — admin sees org, team_lead sees team
+// GET /api/dashboard/admin — admin sees the organisation, team lead sees own team (+ self)
 export const overviewDashboard = catchAsync(async (req, res) => {
-  const isTeamLead = req.user.role === 'team_lead';
-  const me = await Employee.findOne({ userId: req.user._id });
-  if (!me) throw new ApiError(404, 'Employee profile not found');
-
-  let scopeEmpIds = null;
-  if (isTeamLead) {
-    const teamMembers = await Employee.find({ teamLeadId: me._id }).select('_id');
-    scopeEmpIds = teamMembers.map((m) => m._id);
-  }
-
-  const today = getDateString();
+  const isLead = req.actor.role === ROLES.TEAM_LEAD;
+  const today = dateStr();
   const now = new Date();
+  const todayDate = todayUTC();
 
-  // Filters based on role
-  const empFilter = isTeamLead
-    ? { _id: { $in: scopeEmpIds } }
-    : { status: 'active' };
-  const attFilter = isTeamLead ? { employeeId: { $in: scopeEmpIds } } : {};
-  const leaveFilter = isTeamLead ? { employeeId: { $in: scopeEmpIds } } : {};
-  const taskFilter = isTeamLead ? { assignedTo: { $in: scopeEmpIds } } : {};
+  const scopeIds = await getScopedEmployeeIds(req.actor); // null for admin
+  const teamOnlyIds = isLead ? await getTeamMemberIds(req.actor.employeeId) : null; // leaves a lead may review
+
+  const empFilter = scopeIds ? { _id: { $in: scopeIds }, status: 'active' } : { status: 'active' };
+  const attFilter = scopeIds ? { employeeId: { $in: scopeIds } } : {};
+  const leaveFilter = teamOnlyIds ? { employeeId: { $in: teamOnlyIds } } : {};
+  const taskFilter = await taskScopeFilter(req.actor);
 
   const [
     totalEmployees,
@@ -49,97 +40,53 @@ export const overviewDashboard = catchAsync(async (req, res) => {
     recentAnnouncements,
   ] = await Promise.all([
     Employee.countDocuments(empFilter),
-    Attendance.countDocuments({
-      ...attFilter,
-      date: today,
-      status: { $in: ['present', 'wfh'] },
-    }),
+    Attendance.countDocuments({ ...attFilter, date: today, status: { $in: ['present', 'wfh', 'half-day'] } }),
     Leave.countDocuments({
-      ...leaveFilter,
+      ...(scopeIds ? { employeeId: { $in: scopeIds } } : {}),
       status: 'approved',
-      startDate: { $lte: now },
-      endDate: { $gte: now },
+      startDate: { $lte: todayDate },
+      endDate: { $gte: todayDate },
     }),
-    Leave.countDocuments({ ...leaveFilter, status: 'pending' }),
-    Task.countDocuments({
-      ...taskFilter,
-      status: { $in: ['pending', 'in-progress'] },
-    }),
+    Leave.countDocuments({ ...leaveFilter, status: 'pending' }), // only what this user can act on
+    Task.countDocuments({ ...taskFilter, status: { $in: OPEN } }),
     Task.countDocuments({ ...taskFilter, status: 'submitted' }),
-    Task.countDocuments({
-      ...taskFilter,
-      status: { $in: ['pending', 'in-progress'] },
-      deadline: { $lt: now },
-    }),
-    Announcement.find()
+    Task.countDocuments({ ...taskFilter, status: { $in: [...OPEN, 'submitted'] }, deadline: { $lt: now } }),
+    Announcement.find({ $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] })
       .sort({ createdAt: -1 })
       .limit(3)
       .populate('createdBy', 'firstName lastName')
       .select('title createdAt priority'),
   ]);
 
-  // ===== Charts =====
-
-  // Attendance trend — last 7 days
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  const startDate = getDateString(sevenDaysAgo);
-
-  const attendanceTrendRaw = await Attendance.aggregate([
-    { $match: { ...attFilter, date: { $gte: startDate, $lte: today } } },
-    {
-      $group: {
-        _id: '$date',
-        present: {
-          $sum: { $cond: [{ $in: ['$status', ['present', 'wfh']] }, 1, 0] },
-        },
-        absent: { $sum: { $cond: [{ $eq: ['$status', 'absent'] }, 1, 0] } },
-        leave: { $sum: { $cond: [{ $eq: ['$status', 'leave'] }, 1, 0] } },
-      },
-    },
-    { $sort: { _id: 1 } },
+  // Attendance trend — last 7 calendar days (business timezone)
+  const days = Array.from({ length: 7 }, (_, i) => dateStr(new Date(Date.now() - (6 - i) * 86_400_000)));
+  const trendRaw = await Attendance.aggregate([
+    { $match: { ...attFilter, date: { $gte: days[0], $lte: days[6] } } },
+    { $group: { _id: { date: '$date', status: '$status' }, count: { $sum: 1 } } },
   ]);
-
-  // Fill missing dates
-  const attendanceTrend = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const ds = getDateString(d);
-    const found = attendanceTrendRaw.find((r) => r._id === ds);
-    attendanceTrend.push({
-      date: ds.slice(5), // "MM-DD"
-      present: found?.present || 0,
-      absent: found?.absent || 0,
-      leave: found?.leave || 0,
+  const bucket = { present: 'present', wfh: 'present', 'half-day': 'present', absent: 'absent', leave: 'leave' };
+  const attendanceTrend = days.map((ds) => {
+    const row = { date: ds.slice(5), present: 0, absent: 0, leave: 0 };
+    trendRaw.filter((r) => r._id.date === ds).forEach((r) => {
+      if (bucket[r._id.status]) row[bucket[r._id.status]] += r.count;
     });
-  }
+    return row;
+  });
 
-  // Department distribution
-  const deptMatch = isTeamLead ? { _id: { $in: scopeEmpIds } } : { status: 'active' };
-  const deptDistribution = await Employee.aggregate([
-    { $match: deptMatch },
+  const deptRaw = await Employee.aggregate([
+    { $match: empFilter },
     { $group: { _id: '$departmentId', count: { $sum: 1 } } },
-    {
-      $lookup: {
-        from: 'departments',
-        localField: '_id',
-        foreignField: '_id',
-        as: 'dept',
-      },
-    },
-    { $unwind: { path: '$dept', preserveNullAndEmptyArrays: true } },
-    {
-      $project: {
-        name: { $ifNull: ['$dept.name', 'Unassigned'] },
-        count: 1,
-        _id: 0,
-      },
-    },
-    { $sort: { count: -1 } },
   ]);
+  const deptNames = new Map(
+    (await Department.find({ _id: { $in: deptRaw.map((d) => d._id).filter(Boolean) } }).select('name').lean()).map((d) => [
+      String(d._id),
+      d.name,
+    ])
+  );
+  const deptDistribution = deptRaw
+    .map((d) => ({ name: (d._id && deptNames.get(String(d._id))) || 'Unassigned', count: d.count }))
+    .sort((a, b) => b.count - a.count);
 
-  // Task status distribution
   const taskDistribution = await Task.aggregate([
     { $match: taskFilter },
     { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -149,21 +96,9 @@ export const overviewDashboard = catchAsync(async (req, res) => {
   res.json({
     success: true,
     data: {
-      scope: isTeamLead ? 'team' : 'organization',
-      stats: {
-        totalEmployees,
-        presentToday,
-        onLeaveToday,
-        pendingLeaves,
-        openTasks,
-        submittedTasks,
-        overdueTasks,
-      },
-      charts: {
-        attendanceTrend,
-        deptDistribution,
-        taskDistribution,
-      },
+      scope: isLead ? 'team' : 'organization',
+      stats: { totalEmployees, presentToday, onLeaveToday, pendingLeaves, openTasks, submittedTasks, overdueTasks },
+      charts: { attendanceTrend, deptDistribution, taskDistribution },
       recentAnnouncements,
     },
   });
@@ -171,47 +106,32 @@ export const overviewDashboard = catchAsync(async (req, res) => {
 
 // GET /api/dashboard/employee
 export const employeeDashboard = catchAsync(async (req, res) => {
-  const emp = await Employee.findOne({ userId: req.user._id });
-  if (!emp) throw new ApiError(404, 'Employee profile not found');
-
-  const today = getDateString();
-  const year = new Date().getFullYear();
+  const emp = needEmployee(req);
   const now = new Date();
+  const year = now.getFullYear();
 
-  const [
-    todayAttendance,
-    leaveBalance,
-    myTasks,
-    recentAnnouncements,
-    upcomingHolidays,
-  ] = await Promise.all([
-    Attendance.findOne({ employeeId: emp._id, date: today }),
+  const annFilter = { $and: [{ $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }] };
+  if (req.user.role !== ROLES.ADMIN) {
+    annFilter.$and.push({ $or: [{ targetDepartment: null }, { targetDepartment: emp.departmentId ?? null }] });
+  }
+
+  const [todayAttendance, leaveBalance, myTasks, recentAnnouncements, upcomingHolidays] = await Promise.all([
+    Attendance.findOne({ employeeId: emp._id, date: dateStr() }),
     LeaveBalance.findOne({ employeeId: emp._id, year }),
-    Task.find({ assignedTo: emp._id })
+    Task.find({ assignedTo: emp._id, status: { $nin: ['cancelled'] } })
       .sort({ deadline: 1 })
       .limit(5)
       .select('title status priority deadline'),
-    Announcement.find({
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
-    })
+    Announcement.find(annFilter)
       .sort({ createdAt: -1 })
       .limit(3)
       .populate('createdBy', 'firstName lastName')
       .select('title content createdAt priority'),
-    Holiday.find({ date: { $gte: now } })
-      .sort({ date: 1 })
-      .limit(3)
-      .select('name date'),
+    Holiday.find({ date: { $gte: todayUTC() } }).sort({ date: 1 }).limit(3).select('name date'),
   ]);
 
   res.json({
     success: true,
-    data: {
-      todayAttendance,
-      leaveBalance,
-      tasks: myTasks,
-      announcements: recentAnnouncements,
-      upcomingHolidays,
-    },
+    data: { todayAttendance, leaveBalance, tasks: myTasks, announcements: recentAnnouncements, upcomingHolidays },
   });
 });

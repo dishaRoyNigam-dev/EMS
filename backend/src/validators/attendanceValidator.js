@@ -1,60 +1,48 @@
 import { z } from 'zod';
+import { objectId, dateOnly, isoDateTime, pagination } from './common.js';
+
+const status = z.enum(['present', 'absent', 'half-day', 'leave', 'holiday', 'wfh']);
 
 export const checkInSchema = z.object({
-  body: z.object({
-    note: z.string().max(500).optional(),
-  }),
+  body: z.object({ note: z.string().trim().max(500).optional() }),
 });
 
 export const manualMarkSchema = z.object({
   body: z.object({
-    employeeId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid employee id'),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
-    checkIn: z.string().optional(),
-    checkOut: z.string().optional(),
-    status: z
-      .enum(['present', 'absent', 'half-day', 'leave', 'holiday', 'wfh'])
-      .default('present'),
-    note: z.string().max(500).optional(),
+    employeeId: objectId('employee id'),
+    date: dateOnly,
+    checkIn: isoDateTime.optional(),
+    checkOut: isoDateTime.optional(),
+    status: status.default('present'),
+    note: z.string().trim().max(500).optional(),
   }),
 });
 
 export const updateAttendanceSchema = z.object({
-  params: z.object({
-    id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid attendance id'),
-  }),
+  params: z.object({ id: objectId('attendance id') }),
   body: z.object({
-    checkIn: z.string().nullable().optional(),
-    checkOut: z.string().nullable().optional(),
-    status: z
-      .enum(['present', 'absent', 'half-day', 'leave', 'holiday', 'wfh'])
-      .optional(),
-    note: z.string().max(500).optional(),
+    checkIn: isoDateTime.nullable().optional(),
+    checkOut: isoDateTime.nullable().optional(),
+    status: status.optional(),
+    note: z.string().trim().max(500).optional(),
   }),
 });
 
 export const listAttendanceSchema = z.object({
   query: z.object({
-    page: z.coerce.number().min(1).default(1),
-    limit: z.coerce.number().min(1).max(100).default(10),
-    employeeId: z.string().optional(),
-    from: z.string().optional(),
-    to: z.string().optional(),
-    status: z
-      .enum(['present', 'absent', 'half-day', 'leave', 'holiday', 'wfh'])
-      .optional(),
+    ...pagination,
+    employeeId: objectId('employee id').optional(),
+    from: dateOnly.optional(),
+    to: dateOnly.optional(),
+    status: status.optional(),
   }),
 });
 
 export const myAttendanceSchema = z.object({
   query: z.object({
-    month: z.coerce.number().min(1).max(12).optional(),
-    year: z.coerce.number().min(2000).max(2100).optional(),
+    month: z.coerce.number().int().min(1).max(12).optional(),
+    year: z.coerce.number().int().min(2000).max(2100).optional(),
   }),
 });
 
-export const idParamSchema = z.object({
-  params: z.object({
-    id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id'),
-  }),
-});
+export const idParamSchema = z.object({ params: z.object({ id: objectId() }) });

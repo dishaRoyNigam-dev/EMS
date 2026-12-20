@@ -1,39 +1,31 @@
 import { Component } from 'react';
 
 export default class ErrorBoundary extends Component {
-  constructor(props) {
-    super(props);
-    this.state = { hasError: false, error: null };
-  }
+  state = { hasError: false };
 
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error };
+  static getDerivedStateFromError() {
+    return { hasError: true };
   }
 
   componentDidCatch(error, info) {
-    console.error('💥 ErrorBoundary caught:', error, info);
+    console.error('UI crashed:', error, info);
   }
 
   render() {
-    if (this.state.hasError) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-          <div className="text-center max-w-md">
-            <h1 className="text-6xl mb-4">😵</h1>
-            <h2 className="text-2xl font-bold text-slate-800">Something went wrong</h2>
-            <p className="text-slate-500 mt-2 text-sm">
-              {this.state.error?.message || 'An unexpected error occurred'}
-            </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="mt-6 px-5 py-2.5 bg-[#181548] text-white rounded-lg hover:bg-[#221d62] transition"
-            >
-              Reload page
-            </button>
-          </div>
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-sm text-center space-y-3">
+          <h1 className="text-xl font-semibold text-slate-900">Something went wrong</h1>
+          <p className="text-sm text-slate-500">An unexpected error occurred. Reloading usually fixes it.</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-lg bg-[#181548] text-white text-sm"
+          >
+            Reload
+          </button>
         </div>
-      );
-    }
-    return this.props.children;
+      </div>
+    );
   }
 }

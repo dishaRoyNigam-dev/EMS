@@ -1,258 +1,309 @@
-import mongoose from 'mongoose';
 import User from '../models/User.js';
+import Session from '../models/Session.js';
 import Employee from '../models/Employee.js';
+import Department from '../models/Department.js';
 import ApiError from '../utils/ApiError.js';
 import catchAsync from '../utils/catchAsync.js';
-import { getScopedEmployeeIds } from '../utils/scopeHelper.js';
+import { needEmployee } from '../middlewares/authMiddleware.js';
+import { getScopedEmployeeIds, getTeamMemberIds } from '../utils/scopeHelper.js';
+import { ROLES, sid } from '../utils/permissions.js';
+import { parseDateOnly, escapeRegex } from '../utils/dates.js';
 
-// POST /api/employees — atomic user + employee create
-export const createEmployee = catchAsync(async (req, res) => {
-  // Extra role check (defense in depth — route guard bhi hai)
-  if (req.user.role !== 'admin') {
-    throw new ApiError(403, 'Only admin can create employees');
+const isAdmin = (req) => req.user.role === ROLES.ADMIN;
+
+// Salary + bank details are HR-sensitive: admin (and the owner via /salary/my) only
+const PRIVATE_FIELDS = '-salary -bankDetails';
+
+const merge = (current, patch) => ({ ...(current?.toObject?.() ?? current ?? {}), ...patch });
+
+const countActiveAdmins = () =>
+  User.countDocuments({ role: ROLES.ADMIN, isActive: true });
+
+/** Team lead must be an existing, active employee whose login role is team_lead. */
+const assertValidTeamLead = async (teamLeadId, selfId = null) => {
+  if (selfId && sid(teamLeadId) === sid(selfId)) {
+    throw new ApiError(400, 'An employee cannot be their own team lead');
   }
+  const lead = await Employee.findById(teamLeadId).select('status userId');
+  if (!lead || lead.status !== 'active') throw new ApiError(400, 'Team lead not found or inactive');
+  const leadUser = await User.findById(lead.userId).select('role isActive');
+  if (!leadUser || leadUser.role !== ROLES.TEAM_LEAD || !leadUser.isActive) {
+    throw new ApiError(400, 'Selected person is not an active Team Lead');
+  }
+};
 
-  const { email, password, role, ...empData } = req.body;
+const assertDepartment = async (departmentId) => {
+  if (!departmentId) return;
+  if (!(await Department.exists({ _id: departmentId }))) {
+    throw new ApiError(400, 'Department not found');
+  }
+};
 
-  // Pre-checks
+const withUser = (emp, user) => ({
+  ...emp.toObject(),
+  role: user?.role || 'employee',
+  isActive: user?.isActive ?? true,
+  lastLogin: user?.lastLogin || null,
+});
+
+// POST /api/employees  (admin)
+export const createEmployee = catchAsync(async (req, res) => {
+  const { email, password, role, teamLeadId, departmentId, joiningDate, dob, ...rest } = req.body;
+
   const [existingUser, existingEmpId] = await Promise.all([
-    User.findOne({ email: email.toLowerCase() }),
-    Employee.findOne({ employeeId: empData.employeeId }),
+    User.exists({ email }),
+    Employee.exists({ employeeId: rest.employeeId }),
   ]);
   if (existingUser) throw new ApiError(409, 'Email already registered');
   if (existingEmpId) throw new ApiError(409, 'Employee ID already exists');
 
-  // Validate teamLeadId if provided
-  if (empData.teamLeadId) {
-    const lead = await Employee.findById(empData.teamLeadId);
-    if (!lead) throw new ApiError(400, 'Invalid team lead');
-  }
+  // Only plain employees report to a Team Lead; leads report to Admin implicitly
+  const effectiveLead = role === ROLES.EMPLOYEE ? teamLeadId || null : null;
+  if (effectiveLead) await assertValidTeamLead(effectiveLead);
+  await assertDepartment(departmentId);
 
-  // Use a session for atomicity (works on replica set / Atlas)
-  const session = await mongoose.startSession();
-  let createdUser, createdEmp;
+  // Works on standalone MongoDB too (no transaction needed): compensate on failure
+  const user = await User.create({ email, password, role });
+  let emp;
   try {
-    await session.withTransaction(async () => {
-      [createdUser] = await User.create(
-        [{ email, password, role: role || 'employee' }],
-        { session }
-      );
-      [createdEmp] = await Employee.create(
-        [
-          {
-            ...empData,
-            email: email.toLowerCase(),
-            userId: createdUser._id,
-          },
-        ],
-        { session }
-      );
+    emp = await Employee.create({
+      ...rest,
+      email,
+      userId: user._id,
+      teamLeadId: effectiveLead || undefined,
+      departmentId: departmentId || undefined,
+      joiningDate: joiningDate ? parseDateOnly(joiningDate) : undefined,
+      dob: dob ? parseDateOnly(dob) : undefined,
     });
   } catch (err) {
-    await session.endSession();
+    await User.deleteOne({ _id: user._id });
     throw err;
   }
-  await session.endSession();
 
-  // Populate for response
-  const emp = await Employee.findById(createdEmp._id)
+  const populated = await Employee.findById(emp._id)
+    .select(isAdmin(req) ? '' : PRIVATE_FIELDS)
     .populate('departmentId', 'name')
     .populate('teamLeadId', 'firstName lastName employeeId');
 
-  res.status(201).json({
-    success: true,
-    data: { ...emp.toObject(), role: createdUser.role },
-  });
+  res.status(201).json({ success: true, data: withUser(populated, user) });
 });
 
-// GET /api/employees — list with pagination, search, filters
+// GET /api/employees (admin: all, team lead: own team + self)
 export const listEmployees = catchAsync(async (req, res) => {
   const { page, limit, search, departmentId, status, role } = req.query;
 
-  // 🔒 Team scope — team_lead sees only own team + self, admin sees all
-  const scopedIds = await getScopedEmployeeIds(req.user);
-
-  // Build employee query
-  const empQuery = {};
-  if (scopedIds) empQuery._id = { $in: scopedIds };  // ← RESTRICT
-  if (departmentId) empQuery.departmentId = departmentId;
-  if (status) empQuery.status = status;
+  const scopedIds = await getScopedEmployeeIds(req.actor);
+  const q = {};
+  if (scopedIds) q._id = { $in: scopedIds };
+  if (departmentId) q.departmentId = departmentId;
+  if (status) q.status = status;
   if (search) {
-    empQuery.$or = [
-      { firstName: { $regex: search, $options: 'i' } },
-      { lastName: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } },
-      { employeeId: { $regex: search, $options: 'i' } },
-      { designation: { $regex: search, $options: 'i' } },
-    ];
+    const rx = { $regex: escapeRegex(search), $options: 'i' };
+    q.$or = [{ firstName: rx }, { lastName: rx }, { email: rx }, { employeeId: rx }, { designation: rx }];
   }
-
-  // If role filter, pre-filter user IDs
-  let userIds = null;
   if (role) {
-    const users = await User.find({ role }).select('_id');
-    userIds = users.map((u) => u._id);
-    empQuery.userId = { $in: userIds };
+    const ids = await User.find({ role }).distinct('_id');
+    q.userId = { $in: ids };
   }
 
   const [items, total] = await Promise.all([
-    Employee.find(empQuery)
+    Employee.find(q)
+      .select(isAdmin(req) ? '' : PRIVATE_FIELDS)
       .populate('departmentId', 'name')
       .populate('teamLeadId', 'firstName lastName employeeId')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit),
-    Employee.countDocuments(empQuery),
+    Employee.countDocuments(q),
   ]);
 
-  // Attach roles from users
-  const empUserIds = items.map((e) => e.userId);
-  const users = await User.find({ _id: { $in: empUserIds } }).select(
-    '_id role isActive lastLogin'
+  const users = await User.find({ _id: { $in: items.map((e) => e.userId) } }).select(
+    'role isActive lastLogin'
   );
-  const userMap = users.reduce((acc, u) => {
-    acc[u._id.toString()] = u;
-    return acc;
-  }, {});
-
-  const data = items.map((e) => ({
-    ...e.toObject(),
-    role: userMap[e.userId.toString()]?.role || 'employee',
-    isActive: userMap[e.userId.toString()]?.isActive ?? true,
-    lastLogin: userMap[e.userId.toString()]?.lastLogin || null,
-  }));
+  const byId = new Map(users.map((u) => [String(u._id), u]));
 
   res.json({
     success: true,
-    data,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
+    data: items.map((e) => withUser(e, byId.get(String(e.userId)))),
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
+});
+
+// GET /api/employees/options — light list for pickers (assign task, filters)
+//   admin → every active employee; team lead → self + active team
+export const employeeOptions = catchAsync(async (req, res) => {
+  const scopedIds = await getScopedEmployeeIds(req.actor);
+  const filter = { status: 'active' };
+  if (scopedIds) filter._id = { $in: scopedIds };
+
+  const items = await Employee.find(filter)
+    .select('firstName lastName employeeId designation teamLeadId')
+    .sort({ firstName: 1 })
+    .lean();
+  res.json({ success: true, data: items });
+});
+
+// GET /api/employees/team-leads (admin) — for the "Team Lead" dropdown in the employee form
+export const listTeamLeads = catchAsync(async (req, res) => {
+  const leadUserIds = await User.find({ role: ROLES.TEAM_LEAD, isActive: true }).distinct('_id');
+  const items = await Employee.find({ userId: { $in: leadUserIds }, status: 'active' })
+    .select('firstName lastName employeeId')
+    .sort({ firstName: 1 })
+    .lean();
+  res.json({ success: true, data: items });
 });
 
 // GET /api/employees/:id
 export const getEmployee = catchAsync(async (req, res) => {
-  // 🔒 Team scope check — team_lead cannot view outside their team
-  const scopedIds = await getScopedEmployeeIds(req.user);
-  if (scopedIds && !scopedIds.some((id) => id.toString() === req.params.id)) {
+  const scopedIds = await getScopedEmployeeIds(req.actor);
+  if (scopedIds && !scopedIds.some((id) => String(id) === req.params.id)) {
     throw new ApiError(403, 'Not authorized to view this employee');
   }
 
   const emp = await Employee.findById(req.params.id)
+    .select(isAdmin(req) ? '' : PRIVATE_FIELDS)
     .populate('departmentId', 'name description')
     .populate('teamLeadId', 'firstName lastName employeeId designation');
   if (!emp) throw new ApiError(404, 'Employee not found');
 
   const user = await User.findById(emp.userId).select('role isActive lastLogin');
-
-  res.json({
-    success: true,
-    data: {
-      ...emp.toObject(),
-      role: user?.role || 'employee',
-      isActive: user?.isActive ?? true,
-      lastLogin: user?.lastLogin || null,
-    },
-  });
+  res.json({ success: true, data: withUser(emp, user) });
 });
 
-// PUT /api/employees/:id
+// PUT /api/employees/:id  (admin)
 export const updateEmployee = catchAsync(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ApiError(403, 'Only admin can update employees');
-  }
-
   const emp = await Employee.findById(req.params.id);
   if (!emp) throw new ApiError(404, 'Employee not found');
+  const user = await User.findById(emp.userId);
+  if (!user) throw new ApiError(404, 'Linked user account not found');
 
-  const { role, ...updates } = req.body;
+  const { role, status, salary, address, bankDetails, teamLeadId, departmentId, joiningDate, dob, ...updates } =
+    req.body;
+  const isSelf = sid(emp._id) === req.actor.employeeId;
+  const newRole = role ?? user.role;
 
-  // Never allow changing employeeId or email via this endpoint
-  delete updates.employeeId;
-  delete updates.email;
-  delete updates.userId;
-
-  // Validate teamLeadId if provided
-  if (updates.teamLeadId) {
-    const lead = await Employee.findById(updates.teamLeadId);
-    if (!lead) throw new ApiError(400, 'Invalid team lead');
+  /* ---- role change guards ---- */
+  if (role && role !== user.role) {
+    if (isSelf) throw new ApiError(400, 'You cannot change your own role');
+    if (user.role === ROLES.TEAM_LEAD) {
+      const members = await Employee.countDocuments({ teamLeadId: emp._id, status: 'active' });
+      if (members > 0) {
+        throw new ApiError(400, `Reassign this team lead's ${members} active member(s) before changing the role`);
+      }
+    }
+    if (user.role === ROLES.ADMIN && user.isActive && (await countActiveAdmins()) <= 1) {
+      throw new ApiError(400, 'Cannot demote the last active admin');
+    }
   }
 
+  /* ---- team lead assignment ---- */
+  if (newRole !== ROLES.EMPLOYEE) {
+    emp.teamLeadId = undefined; // leads/admins have no team lead
+  } else if (teamLeadId !== undefined) {
+    if (teamLeadId) {
+      await assertValidTeamLead(teamLeadId, emp._id);
+      emp.teamLeadId = teamLeadId;
+    } else {
+      emp.teamLeadId = undefined;
+    }
+  }
+
+  if (departmentId !== undefined) {
+    await assertDepartment(departmentId);
+    emp.departmentId = departmentId || undefined;
+  }
+
+  /* ---- status ⇄ login sync ---- */
+  if (status) {
+    if (status !== 'active' && isSelf) throw new ApiError(400, 'You cannot deactivate your own account');
+    if (status !== 'active' && user.role === ROLES.ADMIN && user.isActive && (await countActiveAdmins()) <= 1) {
+      throw new ApiError(400, 'Cannot deactivate the last active admin');
+    }
+    emp.status = status;
+    user.isActive = status === 'active';
+    if (!user.isActive) await Session.deleteMany({ userId: user._id });
+  }
+
+  /* ---- plain fields ---- */
   Object.assign(emp, updates);
-  await emp.save();
+  if (joiningDate) emp.joiningDate = parseDateOnly(joiningDate);
+  if (dob) emp.dob = parseDateOnly(dob);
+  if (salary) emp.salary = merge(emp.salary, salary);
+  if (address) emp.address = merge(emp.address, address);
+  if (bankDetails) emp.bankDetails = merge(emp.bankDetails, bankDetails);
 
-  if (role) {
-    await User.findByIdAndUpdate(emp.userId, { role });
-  }
+  if (role) user.role = role;
+
+  await emp.save();
+  if (user.isModified()) await user.save({ validateBeforeSave: false });
 
   const updated = await Employee.findById(emp._id)
     .populate('departmentId', 'name')
     .populate('teamLeadId', 'firstName lastName employeeId');
-
-  const user = await User.findById(emp.userId).select('role isActive');
-
-  res.json({
-    success: true,
-    data: {
-      ...updated.toObject(),
-      role: user?.role || 'employee',
-      isActive: user?.isActive ?? true,
-    },
-  });
+  res.json({ success: true, data: withUser(updated, user) });
 });
 
-// PATCH /api/employees/:id/status — activate/deactivate user login
+// PATCH /api/employees/:id/status  (admin) — activate / deactivate login
 export const updateEmployeeStatus = catchAsync(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ApiError(403, 'Only admin can change employee status');
-  }
-
   const { isActive } = req.body;
-  if (typeof isActive !== 'boolean') {
-    throw new ApiError(400, 'isActive must be boolean');
-  }
-
   const emp = await Employee.findById(req.params.id);
   if (!emp) throw new ApiError(404, 'Employee not found');
+  const user = await User.findById(emp.userId);
 
-  // Prevent self-deactivation
-  if (emp.userId.toString() === req.user._id.toString() && isActive === false) {
-    throw new ApiError(400, 'You cannot deactivate your own account');
+  if (!isActive) {
+    if (sid(emp._id) === req.actor.employeeId) throw new ApiError(400, 'You cannot deactivate your own account');
+    if (user.role === ROLES.ADMIN && user.isActive && (await countActiveAdmins()) <= 1) {
+      throw new ApiError(400, 'Cannot deactivate the last active admin');
+    }
+    if (user.role === ROLES.TEAM_LEAD) {
+      const members = await Employee.countDocuments({ teamLeadId: emp._id, status: 'active' });
+      if (members > 0) throw new ApiError(400, `Reassign this team lead's ${members} active member(s) first`);
+    }
   }
 
-  await User.findByIdAndUpdate(emp.userId, { isActive });
+  user.isActive = isActive;
+  if (!isActive) await Session.deleteMany({ userId: user._id });
+  emp.status = isActive ? 'active' : emp.status === 'active' ? 'inactive' : emp.status;
+  await Promise.all([user.save({ validateBeforeSave: false }), emp.save()]);
 
-  res.json({
-    success: true,
-    message: isActive ? 'Employee activated' : 'Employee deactivated',
-  });
+  res.json({ success: true, message: isActive ? 'Employee activated' : 'Employee deactivated' });
 });
 
-// DELETE /api/employees/:id — soft delete (set status=terminated + deactivate user)
-export const deleteEmployee = catchAsync(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ApiError(403, 'Only admin can delete employees');
-  }
+// PATCH /api/employees/:id/password (admin) — reset someone's password
+export const resetEmployeePassword = catchAsync(async (req, res) => {
+  const emp = await Employee.findById(req.params.id).select('userId');
+  if (!emp) throw new ApiError(404, 'Employee not found');
+  const user = await User.findById(emp.userId).select('+password');
+  user.password = req.body.newPassword;
+  await user.save();
+  await Session.deleteMany({ userId: user._id });
+  res.json({ success: true, message: 'Password reset. The user was signed out everywhere.' });
+});
 
+// DELETE /api/employees/:id  (admin) — soft delete
+export const deleteEmployee = catchAsync(async (req, res) => {
   const emp = await Employee.findById(req.params.id);
   if (!emp) throw new ApiError(404, 'Employee not found');
+  const user = await User.findById(emp.userId);
 
-  if (emp.userId.toString() === req.user._id.toString()) {
-    throw new ApiError(400, 'You cannot delete your own account');
+  if (sid(emp._id) === req.actor.employeeId) throw new ApiError(400, 'You cannot delete your own account');
+  if (user?.role === ROLES.ADMIN && user.isActive && (await countActiveAdmins()) <= 1) {
+    throw new ApiError(400, 'Cannot remove the last active admin');
   }
+  const members = (await getTeamMemberIds(emp._id)).length;
+  if (members > 0) throw new ApiError(400, `Reassign this person's ${members} team member(s) first`);
 
   emp.status = 'terminated';
   await emp.save();
-  await User.findByIdAndUpdate(emp.userId, { isActive: false, refreshToken: null });
-
+  if (user) {
+    user.isActive = false;
+    await user.save({ validateBeforeSave: false });
+    await Session.deleteMany({ userId: user._id });
+  }
   res.json({ success: true, message: 'Employee terminated & deactivated' });
 });
 
-// GET /api/employees/directory — all active employees (any auth user)
+// GET /api/employees/directory — active employees (any authenticated user)
 export const getDirectory = catchAsync(async (req, res) => {
   const employees = await Employee.find({ status: 'active' })
     .select('firstName lastName email phone designation departmentId profilePic employeeId')
@@ -261,24 +312,18 @@ export const getDirectory = catchAsync(async (req, res) => {
   res.json({ success: true, data: employees });
 });
 
-// GET /api/employees/salary/my — employee views own salary
+// GET /api/employees/salary/my
 export const getMySalary = catchAsync(async (req, res) => {
-  const emp = await Employee.findOne({ userId: req.user._id }).select(
+  const me = needEmployee(req);
+  const emp = await Employee.findById(me._id).select(
     'firstName lastName employeeId designation salary bankDetails'
   );
-  if (!emp) throw new ApiError(404, 'Employee profile not found');
   res.json({ success: true, data: emp });
 });
 
-// GET /api/employees/salary — admin/team_lead lists salaries
+// GET /api/employees/salary (admin)
 export const listSalaries = catchAsync(async (req, res) => {
-  // 🔒 Team scope
-  const scopedIds = await getScopedEmployeeIds(req.user);
-
-  const filter = { status: 'active' };
-  if (scopedIds) filter._id = { $in: scopedIds };  // ← RESTRICT
-
-  const employees = await Employee.find(filter)
+  const employees = await Employee.find({ status: 'active' })
     .select('firstName lastName employeeId designation salary departmentId')
     .populate('departmentId', 'name')
     .sort({ firstName: 1 });

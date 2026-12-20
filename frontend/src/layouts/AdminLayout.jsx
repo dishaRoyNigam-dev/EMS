@@ -11,6 +11,7 @@ import {
   IconLogout,
   IconMegaphone,
   IconMenu,
+  IconShield,
   IconSalary,
   IconTasks,
 } from '../components/Icons';
@@ -49,11 +50,12 @@ const ALL_NAV = [
   { to: '/admin/attendance', label: 'Attendance', icon: IconClock, roles: ['admin', 'team_lead'] },
   { to: '/admin/leaves', label: 'Leaves', icon: IconCalendar, roles: ['admin', 'team_lead'] },
   { to: '/admin/tasks', label: 'Tasks', icon: IconTasks, roles: ['admin', 'team_lead'] },
-  { to: '/admin/salaries', label: 'Salaries', icon: IconSalary, roles: ['admin', 'team_lead'] },
+  { to: '/admin/salaries', label: 'Salaries', icon: IconSalary, roles: ['admin'] },
   { to: '/admin/announcements', label: 'Announcements', icon: IconMegaphone, roles: ['admin'] },
   { to: '/admin/holidays', label: 'Holidays', icon: IconHoliday, roles: ['admin', 'team_lead'] },
   { to: '/admin/directory', label: 'Directory', icon: IconDirectory, roles: ['admin', 'team_lead'] },
   { to: '/admin/settings', label: 'Settings', icon: IconSettings, roles: ['admin'] },
+  { to: '/admin/password', label: 'Change Password', icon: IconShield, roles: ['admin', 'team_lead'] },
 ];
 
 const portalLabelFor = (role) =>

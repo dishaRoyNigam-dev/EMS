@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as attApi from '../../api/attendanceApi';
 
 export const useTodayAttendance = () =>
@@ -18,7 +18,7 @@ export const useAllAttendance = (params) =>
   useQuery({
     queryKey: ['attendance', 'all', params],
     queryFn: () => attApi.listAttendanceApi(params).then((r) => r.data),
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
 export const useCheckIn = () => {

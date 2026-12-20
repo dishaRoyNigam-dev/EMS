@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as leaveApi from '../../api/leaveApi';
 
 export const useMyLeaves = () =>
@@ -17,7 +17,7 @@ export const useAllLeaves = (params) =>
   useQuery({
     queryKey: ['leaves', 'all', params],
     queryFn: () => leaveApi.listLeavesApi(params).then((r) => r.data),
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
 export const useApplyLeave = () => {

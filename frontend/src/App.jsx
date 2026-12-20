@@ -25,7 +25,11 @@ import EmployeeAnnouncementsPage from './pages/employee/AnnouncementsPage';
 import EmployeeHolidaysPage from './pages/employee/HolidaysPage';
 import MySalaryPage from './pages/employee/MySalaryPage';
 import DirectoryPage from './pages/shared/DirectoryPage';
-import NotFoundPage from './pages/NotFoundPage';
+import ChangePasswordPage from './pages/shared/ChangePasswordPage';
+
+const AdminOnly = ({ children }) => (
+  <ProtectedRoute allowedRoles={['admin']}>{children}</ProtectedRoute>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -52,15 +56,16 @@ export default function App() {
               >
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="employees" element={<EmployeesPage />} />
-                <Route path="departments" element={<DepartmentsPage />} />
+                <Route path="departments" element={<AdminOnly><DepartmentsPage /></AdminOnly>} />
                 <Route path="attendance" element={<AdminAttendancePage />} />
                 <Route path="leaves" element={<AdminLeavesPage />} />         {/* ← HERE */}
                 <Route path="tasks" element={<AdminTasksPage />} />
-                <Route path="salaries" element={<AdminSalariesPage />} />
-<Route path="announcements" element={<AdminAnnouncementsPage />} />
+                <Route path="salaries" element={<AdminOnly><AdminSalariesPage /></AdminOnly>} />
+<Route path="announcements" element={<AdminOnly><AdminAnnouncementsPage /></AdminOnly>} />
 <Route path="holidays" element={<AdminHolidaysPage />} />
 <Route path="directory" element={<DirectoryPage />} />
-<Route path="settings" element={<AdminSettingsPage />} />
+<Route path="settings" element={<AdminOnly><AdminSettingsPage /></AdminOnly>} />
+<Route path="password" element={<ChangePasswordPage />} />
               </Route>
 
               {/* ===== EMPLOYEE (all roles for own view) ===== */}
@@ -80,6 +85,7 @@ export default function App() {
 <Route path="announcements" element={<EmployeeAnnouncementsPage />} />
 <Route path="holidays" element={<EmployeeHolidaysPage />} />
 <Route path="directory" element={<DirectoryPage />} />
+<Route path="password" element={<ChangePasswordPage />} />
               </Route>
 
               <Route path="/" element={<Navigate to="/login" replace />} />

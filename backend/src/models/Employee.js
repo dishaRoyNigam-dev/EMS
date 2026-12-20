@@ -23,8 +23,9 @@ const employeeSchema = new mongoose.Schema(
       country: { type: String, default: 'India' },
     },
     designation: { type: String, trim: true, maxlength: 100 },
-    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department' },
-    teamLeadId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' },
+    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', index: true },
+    // Direct manager. Only set for role=employee; team leads/admins report upward implicitly.
+    teamLeadId: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', index: true },
     joiningDate: { type: Date, default: Date.now },
     employmentType: {
       type: String,
@@ -48,6 +49,7 @@ const employeeSchema = new mongoose.Schema(
       type: String,
       enum: ['active', 'inactive', 'resigned', 'terminated'],
       default: 'active',
+      index: true,
     },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
@@ -61,7 +63,7 @@ employeeSchema.virtual('fullName').get(function () {
 employeeSchema.pre('save', function () {
   if (this.salary) {
     const { basic = 0, hra = 0, allowances = 0, deductions = 0 } = this.salary;
-    this.salary.netSalary = basic + hra + allowances - deductions;
+    this.salary.netSalary = Math.max(0, basic + hra + allowances - deductions);
   }
 });
 

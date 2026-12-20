@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAllTasks } from '../../features/tasks/hooks';
-import { useEmployees } from '../../features/employees/hooks';
+import { useEmployeeOptions } from '../../features/employees/hooks';
 import Button from '../../components/Button';
 import TaskFormModal from '../../features/tasks/TaskFormModal';
 import TaskDetailModal from '../../features/tasks/TaskDetailModal';
@@ -44,8 +44,7 @@ export default function AdminTasksPage() {
   };
 
   const { data, isLoading } = useAllTasks(params);
-  const { data: empData } = useEmployees({ limit: 100 });
-  const employees = empData?.data || [];
+  const { data: employees = [] } = useEmployeeOptions();
   const tasks = data?.data || [];
   const pagination = data?.pagination;
 
@@ -157,13 +156,15 @@ export default function AdminTasksPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => { setEditTask(t); setCreateOpen(true); }}
-                    >
-                      Edit
-                    </Button>
+                    {t.permissions?.canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => { setEditTask(t); setCreateOpen(true); }}
+                      >
+                        Edit
+                      </Button>
+                    )}
                     <Button variant="ghost" size="sm" onClick={() => setDetailId(t._id)}>
                       View
                     </Button>

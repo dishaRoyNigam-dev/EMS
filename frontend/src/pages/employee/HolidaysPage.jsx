@@ -1,7 +1,7 @@
 import { useHolidays } from '../../features/holidays/hooks';
 
 const fmtDate = (d) =>
-  new Date(d).toLocaleDateString('en-IN', {
+  new Date(d).toLocaleDateString('en-IN', { timeZone: 'UTC',
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -42,7 +42,7 @@ export default function EmployeeHolidaysPage() {
                   {new Date(h.date).getDate()}
                 </span>
                 <span className="text-[10px] font-semibold text-[#181548]/80 uppercase mt-1 leading-none">
-                  {new Date(h.date).toLocaleString('en', { month: 'short' })}
+                  {new Date(h.date).toLocaleString('en', { month: 'short', timeZone: 'UTC' })}
                 </span>
               </div>
               <div>

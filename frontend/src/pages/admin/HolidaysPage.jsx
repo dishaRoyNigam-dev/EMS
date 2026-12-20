@@ -7,7 +7,7 @@ import Input from '../../components/Input';
 import { useToast } from '../../components/Toast';
 
 const fmtDate = (d) =>
-  new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  new Date(d).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
 
 export default function AdminHolidaysPage() {
   const year = new Date().getFullYear();

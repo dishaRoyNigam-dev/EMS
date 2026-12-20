@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Modal from '../../components/Modal';
@@ -10,17 +10,22 @@ import {
   useCreateEmployee,
   useUpdateEmployee,
   useDepartments,
+  useTeamLeads,
 } from './hooks';
 
 const createSchema = z.object({
   email: z.string().email('Invalid email'),
-  password: z.string().min(6, 'Min 6 chars'),
+  password: z
+    .string()
+    .min(8, 'Min 8 characters')
+    .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), 'Needs a letter and a number'),
   employeeId: z.string().min(2, 'Required'),
   firstName: z.string().min(1, 'Required'),
   lastName: z.string().min(1, 'Required'),
   phone: z.string().optional(),
   designation: z.string().optional(),
   departmentId: z.string().optional(),
+  teamLeadId: z.string().optional(),
   employmentType: z.enum(['full-time', 'part-time', 'contract', 'intern']),
   role: z.enum(['admin', 'team_lead', 'employee']),
   joiningDate: z.string().optional(),
@@ -34,6 +39,7 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
   const isEdit = !!editing;
   const toast = useToast();
   const { data: departments = [] } = useDepartments();
+  const { data: teamLeads = [] } = useTeamLeads();
   const createMutation = useCreateEmployee();
   const updateMutation = useUpdateEmployee();
 
@@ -41,6 +47,7 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
     register,
     handleSubmit,
     reset,
+    control,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(isEdit ? updateSchema : createSchema),
@@ -50,6 +57,8 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
     },
   });
 
+  const role = useWatch({ control, name: 'role' });
+
   useEffect(() => {
     if (open && isEdit) {
       reset({
@@ -58,6 +67,7 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
         phone: editing.phone || '',
         designation: editing.designation || '',
         departmentId: editing.departmentId?._id || editing.departmentId || '',
+        teamLeadId: editing.teamLeadId?._id || editing.teamLeadId || '',
         employmentType: editing.employmentType || 'full-time',
         role: editing.role || 'employee',
         status: editing.status || 'active',
@@ -75,6 +85,7 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
         phone: '',
         designation: '',
         departmentId: '',
+        teamLeadId: '',
         employmentType: 'full-time',
         role: 'employee',
         joiningDate: '',
@@ -85,7 +96,15 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
   const onSubmit = async (values) => {
     try {
       const payload = { ...values };
-      // clean empty strings
+      // only plain employees report to a team lead
+      if (payload.role !== 'employee') payload.teamLeadId = '';
+      // '' means "clear" when editing, "not set" when creating
+      ['teamLeadId', 'departmentId'].forEach((k) => {
+        if (payload[k] === '') {
+          if (isEdit) payload[k] = null;
+          else delete payload[k];
+        }
+      });
       Object.keys(payload).forEach((k) => {
         if (payload[k] === '') delete payload[k];
       });
@@ -210,6 +229,28 @@ export default function EmployeeFormModal({ open, onClose, editing }) {
             </select>
           </div>
         </div>
+
+        {role === 'employee' && (
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Team Lead
+            </label>
+            <select
+              {...register('teamLeadId')}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="">No team lead (reports to Admin)</option>
+              {teamLeads.map((l) => (
+                <option key={l._id} value={l._id}>
+                  {l.firstName} {l.lastName} ({l.employeeId})
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-slate-500 mt-1">
+              Leave requests and tasks follow this reporting line.
+            </p>
+          </div>
+        )}
 
         {isEdit && (
           <div>

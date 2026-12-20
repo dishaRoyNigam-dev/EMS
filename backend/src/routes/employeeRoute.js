@@ -5,24 +5,31 @@ import validate from '../middlewares/validate.js';
 import {
   createEmployeeSchema,
   updateEmployeeSchema,
+  updateEmployeeStatusSchema,
+  resetPasswordSchema,
   listEmployeesSchema,
 } from '../validators/employeeValidator.js';
-import { idParamSchema } from '../validators/departmentValidator.js';
+import { idParam } from '../validators/common.js';
 
 const router = Router();
 router.use(protect);
 
-// Specific routes FIRST (so /:id doesn't swallow them)
+const lead = requireRole('admin', 'team_lead');
+const admin = requireRole('admin');
+
+// Specific routes FIRST so /:id doesn't swallow them
 router.get('/directory', ctrl.getDirectory);
 router.get('/salary/my', ctrl.getMySalary);
-router.get('/salary', requireRole('admin', 'team_lead'), ctrl.listSalaries);
+router.get('/salary', admin, ctrl.listSalaries);
+router.get('/options', lead, ctrl.employeeOptions);
+router.get('/team-leads', admin, ctrl.listTeamLeads);
 
-// General list + CRUD
-router.get('/', requireRole('admin', 'team_lead'), validate(listEmployeesSchema), ctrl.listEmployees);
-router.post('/', requireRole('admin'), validate(createEmployeeSchema), ctrl.createEmployee);
-router.get('/:id', requireRole('admin', 'team_lead'), validate(idParamSchema), ctrl.getEmployee);
-router.put('/:id', requireRole('admin'), validate(updateEmployeeSchema), ctrl.updateEmployee);
-router.patch('/:id/status', requireRole('admin'), validate(idParamSchema), ctrl.updateEmployeeStatus);
-router.delete('/:id', requireRole('admin'), validate(idParamSchema), ctrl.deleteEmployee);
+router.get('/', lead, validate(listEmployeesSchema), ctrl.listEmployees);
+router.post('/', admin, validate(createEmployeeSchema), ctrl.createEmployee);
+router.get('/:id', lead, validate(idParam), ctrl.getEmployee);
+router.put('/:id', admin, validate(updateEmployeeSchema), ctrl.updateEmployee);
+router.patch('/:id/status', admin, validate(updateEmployeeStatusSchema), ctrl.updateEmployeeStatus);
+router.patch('/:id/password', admin, validate(resetPasswordSchema), ctrl.resetEmployeePassword);
+router.delete('/:id', admin, validate(idParam), ctrl.deleteEmployee);
 
 export default router;

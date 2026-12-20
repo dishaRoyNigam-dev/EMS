@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAllLeaves, useReviewLeave } from '../../features/leaves/hooks';
-import { useEmployees } from '../../features/employees/hooks';
+import { useEmployeeOptions } from '../../features/employees/hooks';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -15,6 +15,7 @@ const statusColors = {
 const fmtDate = (d) =>
   d
     ? new Date(d).toLocaleDateString('en-IN', {
+        timeZone: 'UTC',
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -37,8 +38,7 @@ export default function AdminLeavesPage() {
   };
 
   const { data, isLoading } = useAllLeaves(params);
-  const { data: employeesData } = useEmployees({ limit: 100 });
-  const employees = employeesData?.data || [];
+  const { data: employees = [] } = useEmployeeOptions();
   const leaves = data?.data || [];
   const pagination = data?.pagination;
 
@@ -149,11 +149,15 @@ export default function AdminLeavesPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    {l.status === 'pending' && (
+                    {l.canReview ? (
                       <Button variant="ghost" size="sm" onClick={() => setReviewLeave(l)}>
                         Review
                       </Button>
-                    )}
+                    ) : l.status === 'pending' ? (
+                      <span className="text-xs text-slate-400">
+                        {l.awaiting === 'admin' ? 'Awaiting admin' : 'Awaiting team lead'}
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               ))}

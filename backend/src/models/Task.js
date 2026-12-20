@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 const attachmentSchema = new mongoose.Schema(
   {
     name: String,
-    url: String,
+    storedName: String, // file name on disk
+    url: String, // API path used to download (auth required)
     size: Number,
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' },
     uploadedAt: { type: Date, default: Date.now },
@@ -71,12 +72,19 @@ const taskSchema = new mongoose.Schema(
     comments: [commentSchema],
     completedAt: Date,
 
+    // Admin assigned to self → nobody above to review → auto-approved on submit
+    selfAssigned: { type: Boolean, default: false },
+    autoApprove: { type: Boolean, default: false },
+
     // cron tracking — don't spam emails
     notifiedDueSoon: { type: Boolean, default: false },
     notifiedOverdue: { type: Boolean, default: false },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
+
+taskSchema.index({ assignedTo: 1, status: 1 });
+taskSchema.index({ assignedBy: 1, status: 1 });
 
 // Overdue flag is computed, not stored
 taskSchema.virtual('isOverdue').get(function () {

@@ -3,6 +3,7 @@ import { useEmployees, useToggleEmployeeStatus, useDepartments } from '../../fea
 import Button from '../../components/Button';
 import EmployeeFormModal from '../../features/employees/EmployeeFormModal';
 import { useToast } from '../../components/Toast';
+import { useAuth } from '../../context/AuthContext';
 
 const statusBadge = {
   active: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
@@ -31,6 +32,7 @@ export default function EmployeesPage() {
   const { data: departments = [] } = useDepartments();
   const toggleStatus = useToggleEmployeeStatus();
   const toast = useToast();
+  const isAdmin = useAuth().user?.role === 'admin';
 
   const employees = data?.data || [];
   const pagination = data?.pagination;
@@ -69,17 +71,19 @@ export default function EmployeesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Employees</h1>
           <p className="text-slate-500 text-sm mt-1">
-            Manage all employees in the organisation
+            {isAdmin ? 'Manage all employees in the organisation' : 'Your team'}
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-        >
-          + Add Employee
-        </Button>
+        {isAdmin && (
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setModalOpen(true);
+            }}
+          >
+            + Add Employee
+          </Button>
+        )}
       </div>
 
       {/* Filters */}
@@ -126,6 +130,7 @@ export default function EmployeesPage() {
                 <th className="px-5 py-3.5">ID</th>
                 <th className="px-5 py-3.5">Department</th>
                 <th className="px-5 py-3.5">Designation</th>
+                <th className="px-5 py-3.5">Team Lead</th>
                 <th className="px-5 py-3.5">Role</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
@@ -134,14 +139,14 @@ export default function EmployeesPage() {
             <tbody className="divide-y divide-slate-100">
               {isLoading && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                  <td colSpan={8} className="px-5 py-12 text-center text-slate-400">
                     Loading employees...
                   </td>
                 </tr>
               )}
               {!isLoading && employees.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                  <td colSpan={8} className="px-5 py-12 text-center text-slate-400">
                     No employees found
                   </td>
                 </tr>
@@ -169,6 +174,11 @@ export default function EmployeesPage() {
                   <td className="px-5 py-3.5 text-slate-600">
                     {emp.designation || '—'}
                   </td>
+                  <td className="px-5 py-3.5 text-slate-600">
+                    {emp.teamLeadId
+                      ? `${emp.teamLeadId.firstName} ${emp.teamLeadId.lastName}`
+                      : '—'}
+                  </td>
                   <td className="px-5 py-3.5 text-slate-600 capitalize">
                     {emp.role?.replace('_', ' ')}
                   </td>
@@ -182,6 +192,7 @@ export default function EmployeesPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1">
+                    {isAdmin && (<>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -199,6 +210,7 @@ export default function EmployeesPage() {
                     >
                       {emp.isActive ? 'Deactivate' : 'Activate'}
                     </Button>
+                    </>)}
                   </td>
                 </tr>
               ))}

@@ -4,7 +4,7 @@ import Button from '../../components/Button';
 import Input from '../../components/Input';
 import { useToast } from '../../components/Toast';
 import { useCreateTask, useUpdateTask } from './hooks';
-import { useEmployees } from '../employees/hooks';
+import { useEmployeeOptions } from '../employees/hooks';
 
 export default function TaskFormModal({ open, onClose, editing }) {
   const instanceKey = `${open ? 'open' : 'closed'}-${editing?._id || 'create'}`;
@@ -22,8 +22,7 @@ export default function TaskFormModal({ open, onClose, editing }) {
 function TaskFormModalContent({ open, onClose, editing }) {
   const isEdit = !!editing;
   const toast = useToast();
-  const { data: empData } = useEmployees({ limit: 100 });
-  const employees = empData?.data || [];
+  const { data: employees = [] } = useEmployeeOptions();
   const createM = useCreateTask();
   const updateM = useUpdateTask();
 

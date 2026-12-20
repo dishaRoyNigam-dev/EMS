@@ -14,29 +14,28 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: [6, 'Password min 6 chars'],
+      minlength: [8, 'Password min 8 chars'],
       select: false,
     },
     role: {
       type: String,
       enum: ['admin', 'team_lead', 'employee'],
       default: 'employee',
+      index: true,
     },
     isActive: { type: Boolean, default: true },
-    refreshToken: { type: String, select: false },
+    passwordChangedAt: { type: Date },
     lastLogin: { type: Date },
   },
   { timestamps: true }
 );
 
-// Hash password before save
-// Hash password before save
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password, 10);
+  this.password = await bcrypt.hash(this.password, 12);
+  if (!this.isNew) this.passwordChangedAt = new Date();
 });
 
-// Compare password helper
 userSchema.methods.comparePassword = function (candidate) {
   return bcrypt.compare(candidate, this.password);
 };

@@ -5,40 +5,66 @@ export const notFound = (req, res, next) => {
   next(new ApiError(404, `Route not found: ${req.method} ${req.originalUrl}`));
 };
 
+const send = (res, status, message, details) =>
+  res.status(status).json({ success: false, message, ...(details && { details }) });
+
+// eslint-disable-next-line no-unused-vars
 export const errorHandler = (err, req, res, next) => {
-  // Mongoose duplicate
-  if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0];
-    return res.status(409).json({
-      success: false,
-      message: `Duplicate value for: ${field}`,
-    });
-  }
+  if (res.headersSent) return next(err);
 
-  // Mongoose validation
-  if (err.name === 'ValidationError') {
-    const details = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({ success: false, message: 'Validation failed', details });
-  }
-
-  // Zod errors (set in validate middleware)
+  // Zod (v4 uses .issues)
   if (err.name === 'ZodError') {
-    const details = err.errors?.map((e) => `${e.path.join('.')}: ${e.message}`);
-    return res.status(400).json({ success: false, message: 'Validation failed', details });
+    const details = (err.issues || []).map((i) => `${i.path.join('.') || 'value'}: ${i.message}`);
+    return send(res, 400, details[0] ? `Validation failed — ${details[0]}` : 'Validation failed', details);
   }
 
-  const status = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
-
-  if (env.NODE_ENV !== 'test') {
-    console.error(`[${status}] ${message}`);
-    if (status === 500) console.error(err.stack);
+  // Mongo duplicate key
+  if (err.code === 11000) {
+    const field = Object.keys(err.keyValue || {})[0] || 'value';
+    return send(res, 409, `Duplicate value for: ${field}`);
   }
 
-  res.status(status).json({
+  if (err.name === 'ValidationError' && err.errors) {
+    const details = Object.values(err.errors).map((e) => e.message);
+    return send(res, 400, 'Validation failed', details);
+  }
+
+  if (err.name === 'CastError') return send(res, 400, `Invalid ${err.path || 'id'}`);
+
+  // Optimistic-concurrency conflict (Task.save while someone else changed it)
+  if (err.name === 'VersionError') {
+    return send(res, 409, 'This record was just modified by someone else. Refresh and try again.');
+  }
+
+  // multer
+  if (err.name === 'MulterError') {
+    const msg =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'File too large (max 10MB each)'
+        : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
+        ? 'Too many files (max 5 per upload)'
+        : err.message;
+    return send(res, 400, msg);
+  }
+
+  // body-parser (bad JSON, payload too large)
+  if (err.type === 'entity.parse.failed') return send(res, 400, 'Invalid JSON body');
+  if (err.type === 'entity.too.large') return send(res, 413, 'Request body too large');
+
+  const status = err.statusCode || err.status || 500;
+  const isServerError = status >= 500;
+
+  if (env.NODE_ENV !== 'test' && isServerError) {
+    console.error(`[${status}] ${req.method} ${req.originalUrl} — ${err.stack || err.message}`);
+  }
+
+  // Never leak internals in production
+  const message = isServerError && env.IS_PROD && !err.isOperational ? 'Internal Server Error' : err.message || 'Internal Server Error';
+
+  return res.status(status).json({
     success: false,
     message,
     ...(err.details && { details: err.details }),
-    ...(env.NODE_ENV === 'development' && status === 500 && { stack: err.stack }),
+    ...(!env.IS_PROD && isServerError && { stack: err.stack }),
   });
 };

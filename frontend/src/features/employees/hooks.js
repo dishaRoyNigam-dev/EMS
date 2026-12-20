@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as empApi from '../../api/employeeApi';
 import * as deptApi from '../../api/departmentApi';
 
@@ -6,7 +6,7 @@ export const useEmployees = (params) =>
   useQuery({
     queryKey: ['employees', params],
     queryFn: () => empApi.listEmployees(params).then((r) => r.data),
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
 export const useEmployee = (id) =>
@@ -80,3 +80,17 @@ export const useDeleteDepartment = () => {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['departments'] }),
   });
 };
+
+// Light, role-scoped list for pickers: admin → everyone active, team lead → self + own team
+export const useEmployeeOptions = () =>
+  useQuery({
+    queryKey: ['employees', 'options'],
+    queryFn: () => empApi.getEmployeeOptions().then((r) => r.data.data),
+    staleTime: 60_000,
+  });
+
+export const useTeamLeads = () =>
+  useQuery({
+    queryKey: ['employees', 'team-leads'],
+    queryFn: () => empApi.getTeamLeads().then((r) => r.data.data),
+  });

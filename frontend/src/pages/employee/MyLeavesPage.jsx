@@ -20,6 +20,7 @@ const statusColors = {
 const fmtDate = (d) =>
   d
     ? new Date(d).toLocaleDateString('en-IN', {
+        timeZone: 'UTC',
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -117,7 +118,13 @@ export default function MyLeavesPage() {
                     )}
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    {l.status === 'pending' && (
+                    {l.status === 'pending' && l.awaiting && (
+                      <span className="text-xs text-slate-400 mr-2">
+                        {l.awaiting === 'team_lead' ? 'Awaiting team lead' : 'Awaiting admin'}
+                      </span>
+                    )}
+                    {(l.status === 'pending' ||
+                      (l.status === 'approved' && new Date(l.startDate) > new Date())) && (
                       <Button variant="ghost" size="sm" onClick={() => handleCancel(l._id)}>
                         Cancel
                       </Button>

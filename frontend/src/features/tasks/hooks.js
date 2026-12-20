@@ -1,11 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as taskApi from '../../api/taskApi';
 
 export const useAllTasks = (params) =>
   useQuery({
     queryKey: ['tasks', 'all', params],
     queryFn: () => taskApi.listTasksApi(params).then((r) => r.data),
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
 export const useMyTasks = () =>

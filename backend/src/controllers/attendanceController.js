@@ -2,108 +2,84 @@ import Attendance from '../models/Attendance.js';
 import Employee from '../models/Employee.js';
 import ApiError from '../utils/ApiError.js';
 import catchAsync from '../utils/catchAsync.js';
+import { needEmployee } from '../middlewares/authMiddleware.js';
+import { getScopedEmployeeIds } from '../utils/scopeHelper.js';
+import { dateStr } from '../utils/dates.js';
 
-// Server-local date as YYYY-MM-DD
-const getDateString = (d = new Date()) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const getMyEmployee = async (userId) => {
-  const emp = await Employee.findOne({ userId });
-  if (!emp) throw new ApiError(404, 'Employee profile not found');
-  return emp;
-};
+const hoursBetween = (a, b) => Math.round(((b - a) / 3_600_000) * 100) / 100;
 
 // POST /api/attendance/check-in
 export const checkIn = catchAsync(async (req, res) => {
-  const emp = await getMyEmployee(req.user._id);
-  const today = getDateString();
+  const emp = needEmployee(req);
+  if (emp.status !== 'active') throw new ApiError(403, 'Inactive employees cannot check in');
+  const today = dateStr();
 
-  let att = await Attendance.findOne({ employeeId: emp._id, date: today });
+  const existing = await Attendance.findOne({ employeeId: emp._id, date: today });
+  if (existing?.checkIn) throw new ApiError(400, 'Already checked in for today');
 
-  if (att && att.checkIn) {
-    throw new ApiError(400, 'Already checked in for today');
-  }
-
-  if (!att) {
-    att = await Attendance.create({
-      employeeId: emp._id,
-      date: today,
-      checkIn: new Date(),
-      status: 'present',
-      note: req.body?.note,
-    });
-  } else {
-    att.checkIn = new Date();
-    if (req.body?.note) att.note = req.body.note;
+  let att;
+  try {
+    att = existing
+      ? Object.assign(existing, {
+          checkIn: new Date(),
+          ...(existing.status === 'absent' && { status: 'present' }),
+          ...(req.body?.note && { note: req.body.note }),
+        })
+      : new Attendance({
+          employeeId: emp._id,
+          date: today,
+          checkIn: new Date(),
+          status: 'present',
+          note: req.body?.note,
+        });
     await att.save();
+  } catch (err) {
+    // double-click / two tabs: unique (employee,date) index caught it
+    if (err.code === 11000) throw new ApiError(400, 'Already checked in for today');
+    throw err;
   }
-
   res.json({ success: true, data: att, message: 'Checked in' });
 });
 
 // POST /api/attendance/check-out
 export const checkOut = catchAsync(async (req, res) => {
-  const emp = await getMyEmployee(req.user._id);
-  const today = getDateString();
-
-  const att = await Attendance.findOne({ employeeId: emp._id, date: today });
-  if (!att || !att.checkIn) {
-    throw new ApiError(400, 'You have not checked in today');
-  }
-  if (att.checkOut) {
-    throw new ApiError(400, 'Already checked out for today');
-  }
+  const emp = needEmployee(req);
+  const att = await Attendance.findOne({ employeeId: emp._id, date: dateStr() });
+  if (!att?.checkIn) throw new ApiError(400, 'You have not checked in today');
+  if (att.checkOut) throw new ApiError(400, 'Already checked out for today');
 
   att.checkOut = new Date();
-  const ms = att.checkOut - att.checkIn;
-  att.workHours = Math.round((ms / (1000 * 60 * 60)) * 100) / 100;
-
-  // Auto status based on hours
-  att.status = att.workHours < 4 ? 'half-day' : 'present';
-
+  att.workHours = hoursBetween(att.checkIn, att.checkOut);
+  if (att.status === 'present' && att.workHours < 4) att.status = 'half-day'; // keep wfh/leave as set
   await att.save();
   res.json({ success: true, data: att, message: 'Checked out' });
 });
 
 // GET /api/attendance/today
 export const getToday = catchAsync(async (req, res) => {
-  const emp = await getMyEmployee(req.user._id);
-  const today = getDateString();
+  const emp = needEmployee(req);
+  const today = dateStr();
   const att = await Attendance.findOne({ employeeId: emp._id, date: today });
   res.json({ success: true, data: att || null, date: today });
 });
 
 // GET /api/attendance/my?month=&year=
 export const myAttendance = catchAsync(async (req, res) => {
-  const emp = await getMyEmployee(req.user._id);
-  const now = new Date();
-  const month = req.query.month || now.getMonth() + 1;
-  const year = req.query.year || now.getFullYear();
-  const prefix = `${year}-${String(month).padStart(2, '0')}`;
+  const emp = needEmployee(req);
+  const [y, m] = dateStr().split('-').map(Number);
+  const month = req.query.month || m;
+  const year = req.query.year || y;
+  const prefix = `${year}-${String(month).padStart(2, '0')}-`;
 
   const records = await Attendance.find({
     employeeId: emp._id,
-    date: { $regex: `^${prefix}` },
+    date: { $gte: `${prefix}01`, $lte: `${prefix}31` },
   }).sort({ date: -1 });
 
-  const summary = {
-    present: 0,
-    absent: 0,
-    halfDay: 0,
-    leave: 0,
-    wfh: 0,
-    totalHours: 0,
-  };
+  const summary = { present: 0, absent: 0, halfDay: 0, leave: 0, wfh: 0, totalHours: 0 };
+  const key = { present: 'present', absent: 'absent', 'half-day': 'halfDay', leave: 'leave', wfh: 'wfh' };
   records.forEach((r) => {
-    if (r.status === 'present') summary.present++;
-    else if (r.status === 'absent') summary.absent++;
-    else if (r.status === 'half-day') summary.halfDay++;
-    else if (r.status === 'leave') summary.leave++;
-    else if (r.status === 'wfh') summary.wfh++;
+    if (key[r.status]) summary[key[r.status]]++;
     summary.totalHours += r.workHours || 0;
   });
   summary.totalHours = Math.round(summary.totalHours * 100) / 100;
@@ -111,17 +87,18 @@ export const myAttendance = catchAsync(async (req, res) => {
   res.json({ success: true, data: records, summary, month, year });
 });
 
-// GET /api/attendance — admin list
+// GET /api/attendance — admin: all, team lead: team + self
 export const listAttendance = catchAsync(async (req, res) => {
   const { page, limit, employeeId, from, to, status } = req.query;
-  const query = {};
-  if (employeeId) query.employeeId = employeeId;
-  if (status) query.status = status;
-  if (from || to) {
-    query.date = {};
-    if (from) query.date.$gte = from;
-    if (to) query.date.$lte = to;
-  }
+  const and = [];
+
+  const scoped = await getScopedEmployeeIds(req.actor);
+  if (scoped) and.push({ employeeId: { $in: scoped } });
+  if (employeeId) and.push({ employeeId });
+  if (status) and.push({ status });
+  if (from) and.push({ date: { $gte: from } });
+  if (to) and.push({ date: { $lte: to } });
+  const query = and.length ? { $and: and } : {};
 
   const [items, total] = await Promise.all([
     Attendance.find(query)
@@ -135,12 +112,7 @@ export const listAttendance = catchAsync(async (req, res) => {
   res.json({
     success: true,
     data: items,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 });
 
@@ -148,27 +120,17 @@ export const listAttendance = catchAsync(async (req, res) => {
 export const manualMark = catchAsync(async (req, res) => {
   const { employeeId, date, checkIn, checkOut, status, note } = req.body;
 
-  const emp = await Employee.findById(employeeId);
-  if (!emp) throw new ApiError(404, 'Employee not found');
-
-  const existing = await Attendance.findOne({ employeeId, date });
-  if (existing) {
+  if (!(await Employee.exists({ _id: employeeId }))) throw new ApiError(404, 'Employee not found');
+  if (await Attendance.exists({ employeeId, date })) {
     throw new ApiError(409, 'Attendance already marked for this date');
   }
 
-  const data = {
-    employeeId,
-    date,
-    status,
-    note,
-    markedBy: req.user._id,
-  };
+  const data = { employeeId, date, status, note, markedBy: req.user._id };
   if (checkIn) data.checkIn = new Date(checkIn);
   if (checkOut) data.checkOut = new Date(checkOut);
   if (data.checkIn && data.checkOut) {
-    data.workHours =
-      Math.round(((data.checkOut - data.checkIn) / (1000 * 60 * 60)) * 100) /
-      100;
+    if (data.checkOut <= data.checkIn) throw new ApiError(400, 'Check-out must be after check-in');
+    data.workHours = hoursBetween(data.checkIn, data.checkOut);
   }
 
   const att = await Attendance.create(data);
@@ -187,8 +149,8 @@ export const updateAttendance = catchAsync(async (req, res) => {
   if (note !== undefined) att.note = note;
 
   if (att.checkIn && att.checkOut) {
-    att.workHours =
-      Math.round(((att.checkOut - att.checkIn) / (1000 * 60 * 60)) * 100) / 100;
+    if (att.checkOut <= att.checkIn) throw new ApiError(400, 'Check-out must be after check-in');
+    att.workHours = hoursBetween(att.checkIn, att.checkOut);
   } else {
     att.workHours = 0;
   }

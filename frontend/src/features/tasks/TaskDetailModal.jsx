@@ -9,7 +9,7 @@ import {
   useAddComment,
   useUploadAttachments,
 } from './hooks';
-import { useAuth } from '../../context/AuthContext';
+import api from '../../api/axios';
 
 const priorityColors = {
   low: 'bg-slate-100 text-slate-700',
@@ -31,7 +31,6 @@ const fmt = (d) =>
   d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
 export default function TaskDetailModal({ taskId, onClose }) {
-  const { user } = useAuth();
   const { data: task, isLoading } = useTask(taskId);
   const [comment, setComment] = useState('');
   const [reviewNote, setReviewNote] = useState('');
@@ -50,11 +49,23 @@ export default function TaskDetailModal({ taskId, onClose }) {
     );
   }
 
-  const myEmployeeId = user?.employee?.id;
-  const isAssignee = task.assignedTo?._id === myEmployeeId;
-  const isAssigner = task.assignedBy?._id === myEmployeeId;
-  const isAdmin = user?.role === 'admin';
+  // Every button below is driven by what the SERVER says this user may do
+  const perm = task.permissions || {};
   const isOverdue = task.isOverdue;
+
+  const download = async (a) => {
+    try {
+      const res = await api.get(a.url, { responseType: 'blob' });
+      const href = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = a.name;
+      link.click();
+      URL.revokeObjectURL(href);
+    } catch {
+      toast.push('Could not download file', 'error');
+    }
+  };
 
   const doStatus = async (status) => {
     try {
@@ -156,17 +167,17 @@ export default function TaskDetailModal({ taskId, onClose }) {
         </div>
 
         {/* Assignee actions */}
-        {isAssignee && task.status === 'pending' && (
+        {perm.canStart && (
           <Button onClick={() => doStatus('in-progress')} disabled={updateStatusM.isPending}>
             Start Task (In Progress)
           </Button>
         )}
-        {isAssignee && task.status === 'in-progress' && (
+        {perm.canSubmit && (
           <Button onClick={() => doStatus('submitted')} disabled={updateStatusM.isPending}>
             Submit for Review
           </Button>
         )}
-        {isAssignee && task.status === 'rejected' && (
+        {perm.canResume && (
           <Button onClick={() => doStatus('in-progress')} disabled={updateStatusM.isPending}>
             Resume (In Progress)
           </Button>
@@ -186,7 +197,7 @@ export default function TaskDetailModal({ taskId, onClose }) {
         )}
 
         {/* Review panel (assigner/admin) */}
-        {(isAssigner || isAdmin) && task.status === 'submitted' && (
+        {perm.canReview && (
           <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg space-y-3">
             <p className="text-sm font-medium text-yellow-800">Review Submission</p>
             <div>
@@ -247,7 +258,7 @@ export default function TaskDetailModal({ taskId, onClose }) {
         )}
 
         {/* Attachments upload (assignee) */}
-        {isAssignee && (
+        {perm.canUpload && (
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
               Upload Attachments (max 5, 10MB each)
@@ -263,14 +274,13 @@ export default function TaskDetailModal({ taskId, onClose }) {
             <ul className="space-y-1 text-sm">
               {task.submission.attachments.map((a, i) => (
                 <li key={i}>
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => download(a)}
                     className="text-indigo-600 hover:underline"
                   >
                     📎 {a.name}
-                  </a>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -297,7 +307,7 @@ export default function TaskDetailModal({ taskId, onClose }) {
             )}
           </div>
 
-          {(isAssignee || isAssigner || isAdmin) && (
+          {perm.canComment && (
             <form onSubmit={doComment} className="flex gap-2">
               <input
                 value={comment}

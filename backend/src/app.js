@@ -3,56 +3,59 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import mongoSanitize from 'mongo-sanitize';
 import env from './config/env.js';
 import routes from './routes/index.js';
+import originCheck from './middlewares/originCheck.js';
 import { notFound, errorHandler } from './middlewares/errorHandler.js';
-import path from 'path';
-import { fileURLToPath } from 'url';
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 
-// Security
+app.disable('x-powered-by');
+if (env.TRUST_PROXY !== false) app.set('trust proxy', env.TRUST_PROXY);
+
+// Security headers
 app.use(helmet());
 app.use(
   cors({
-    origin: env.CLIENT_URL,
+    origin: (origin, cb) => {
+      // no Origin = curl / server-to-server / same-origin → allowed (they still need a token)
+      if (!origin || env.CLIENT_URLS.includes(origin.replace(/\/$/, ''))) return cb(null, true);
+      cb(null, false);
+    },
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+
+if (env.NODE_ENV !== 'test') app.use(morgan(env.IS_PROD ? 'combined' : 'dev'));
+
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
-// Sanitize — express 5 / body-parser note:
-// mongoSanitize mutates req.body; use as function
+// NoSQL-injection hardening (strip keys starting with "$")
 app.use((req, res, next) => {
   if (req.body) req.body = mongoSanitize(req.body);
-  if (req.params) req.params = mongoSanitize(req.params);
+  const q = mongoSanitize({ ...req.query });
+  Object.defineProperty(req, 'query', { value: q, writable: true, configurable: true, enumerable: true });
   next();
 });
 
-// Logging
-if (env.NODE_ENV !== 'test') {
-  app.use(morgan('dev'));
-}
-
-// Global rate limit (tight limits on /auth later)
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 300,
+    limit: 600,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: () => env.NODE_ENV === 'test',
+    message: { success: false, message: 'Too many requests. Please try again later.' },
   })
 );
 
-// API
+app.use(originCheck);
 app.use('/api', routes);
 
-// 404 + error handler
 app.use(notFound);
 app.use(errorHandler);
 

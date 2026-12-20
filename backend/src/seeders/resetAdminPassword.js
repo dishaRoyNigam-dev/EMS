@@ -1,49 +1,29 @@
-import mongoose from 'mongoose';
-import connectDB from '../config/db.js';
+import { connectDB, disconnectDB } from '../config/db.js';
 import User from '../models/User.js';
+import Session from '../models/Session.js';
 
-const reset = async () => {
-  await connectDB();
+// Usage: ADMIN_EMAIL=admin@ems.com NEW_ADMIN_PASSWORD='S0meStrong#Pass' npm run reset-admin
+const email = (process.env.ADMIN_EMAIL || 'admin@ems.com').toLowerCase();
+const newPassword = process.env.NEW_ADMIN_PASSWORD;
 
-  const user = await User.findOne({ email: 'admin@ems.com' }).select('+password');
-  if (!user) {
-    console.log('❌ No admin user found. Run "npm run seed" first.');
-    await mongoose.disconnect();
-    return;
+const run = async () => {
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error('Set NEW_ADMIN_PASSWORD (min 8 chars)');
   }
+  await connectDB();
+  const user = await User.findOne({ email, role: 'admin' }).select('+password');
+  if (!user) throw new Error(`No admin found with email ${email}`);
 
-  console.log('🔍 Current state:');
-  console.log('   email:     ', user.email);
-  console.log('   role:      ', user.role);
-  console.log('   isActive:  ', user.isActive);
-  console.log(
-    '   password:  ',
-    user.password
-      ? `${user.password.slice(0, 10)}... (${user.password.length} chars)`
-      : 'undefined / empty'
-  );
-
-  const isHashed = user.password?.startsWith('$2');
-  console.log('   hashed?    ', isHashed ? '✅ yes' : '❌ NO — this was the bug!');
-
-  user.password = 'Admin@123';
+  user.password = newPassword;
   user.isActive = true;
-  user.refreshToken = undefined;
   await user.save();
-
-  const fresh = await User.findOne({ email: 'admin@ems.com' }).select('+password');
-  const ok = await fresh.comparePassword('Admin@123');
-  console.log('\n✅ Password reset');
-  console.log('   New password: Admin@123');
-  console.log(
-    '   Verification:',
-    ok ? '✅ PASS — login will work now' : '❌ FAIL — User.js bug still exists!'
-  );
-
-  await mongoose.disconnect();
+  await Session.deleteMany({ userId: user._id });
+  console.log(`Password reset for ${email}. All sessions were signed out.`);
+  await disconnectDB();
 };
 
-reset().catch((err) => {
-  console.error('❌ Reset failed:', err);
+run().catch(async (err) => {
+  console.error('Reset failed:', err.message);
+  await disconnectDB().catch(() => {});
   process.exit(1);
 });

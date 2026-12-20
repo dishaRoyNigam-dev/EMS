@@ -196,7 +196,7 @@ export default function EmployeeDashboard() {
                       {new Date(h.date).getDate()}
                     </span>
                     <span className="text-[10px] uppercase font-medium leading-none mt-0.5">
-                      {new Date(h.date).toLocaleString('en', { month: 'short' })}
+                      {new Date(h.date).toLocaleString('en', { month: 'short', timeZone: 'UTC' })}
                     </span>
                   </div>
                   <div>

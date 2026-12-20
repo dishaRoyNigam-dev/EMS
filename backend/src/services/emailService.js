@@ -13,62 +13,90 @@ if (isConfigured) {
   });
 }
 
+// User-supplied text (task titles, names, notes) goes into HTML → always escape
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const fmtDT = (d) => new Date(d).toLocaleString('en-IN', { timeZone: env.APP_TIMEZONE });
+const fmtD = (d) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+
 const send = async ({ to, subject, html }) => {
   if (!isConfigured) {
-    console.log(`📧 [email skipped — SMTP not configured] to=${to} subject="${subject}"`);
+    if (env.NODE_ENV !== 'test') console.log(`[email skipped — SMTP not configured] to=${to} subject="${subject}"`);
     return;
   }
   try {
     await transporter.sendMail({ from: env.SMTP.from, to, subject, html });
   } catch (err) {
-    console.error('📧 Email send failed:', err.message);
+    console.error('Email send failed:', err.message);
   }
 };
 
-export const sendTaskAssigned = (toEmail, assigneeName, task) =>
+export const sendTaskAssigned = (to, name, task) =>
   send({
-    to: toEmail,
+    to,
     subject: `New task assigned: ${task.title}`,
-    html: `<p>Hi ${assigneeName},</p>
+    html: `<p>Hi ${esc(name)},</p>
            <p>A new task has been assigned to you:</p>
-           <h3>${task.title}</h3>
-           <p>${task.description}</p>
-           <p><strong>Priority:</strong> ${task.priority}</p>
-           <p><strong>Deadline:</strong> ${new Date(task.deadline).toLocaleString()}</p>`,
+           <h3>${esc(task.title)}</h3>
+           <p>${esc(task.description)}</p>
+           <p><strong>Priority:</strong> ${esc(task.priority)}</p>
+           <p><strong>Deadline:</strong> ${esc(fmtDT(task.deadline))}</p>`,
   });
 
-export const sendTaskSubmitted = (toEmail, assignerName, task, submitterName) =>
+export const sendTaskSubmitted = (to, name, task, submitterName) =>
   send({
-    to: toEmail,
+    to,
     subject: `Task submitted for review: ${task.title}`,
-    html: `<p>Hi ${assignerName},</p>
-           <p><strong>${submitterName}</strong> has submitted a task for your review:</p>
-           <h3>${task.title}</h3>
-           <p>${task.submission?.note || ''}</p>`,
+    html: `<p>Hi ${esc(name)},</p>
+           <p><strong>${esc(submitterName)}</strong> has submitted a task for your review:</p>
+           <h3>${esc(task.title)}</h3>
+           <p>${esc(task.submission?.note || '')}</p>`,
   });
 
-export const sendTaskReviewed = (toEmail, assigneeName, task, action, note) =>
+export const sendTaskReviewed = (to, name, task, action, note) =>
   send({
-    to: toEmail,
-    subject: `Task ${action === 'approve' ? 'approved ✅' : 'rejected ❌'}: ${task.title}`,
-    html: `<p>Hi ${assigneeName},</p>
-           <p>Your task <strong>${task.title}</strong> was <strong>${action === 'approve' ? 'approved' : 'rejected'}</strong>.</p>
-           ${note ? `<p><strong>Note:</strong> ${note}</p>` : ''}`,
+    to,
+    subject: `Task ${action === 'approve' ? 'approved' : 'rejected'}: ${task.title}`,
+    html: `<p>Hi ${esc(name)},</p>
+           <p>Your task <strong>${esc(task.title)}</strong> was <strong>${action === 'approve' ? 'approved' : 'rejected'}</strong>.</p>
+           ${note ? `<p><strong>Note:</strong> ${esc(note)}</p>` : ''}`,
   });
 
-export const sendTaskDueSoon = (toEmail, assigneeName, task) =>
+export const sendTaskDueSoon = (to, name, task) =>
   send({
-    to: toEmail,
-    subject: `⏰ Task due tomorrow: ${task.title}`,
-    html: `<p>Hi ${assigneeName},</p>
-           <p>Reminder: <strong>${task.title}</strong> is due tomorrow (${new Date(task.deadline).toLocaleString()}).</p>`,
+    to,
+    subject: `Task due tomorrow: ${task.title}`,
+    html: `<p>Hi ${esc(name)},</p>
+           <p>Reminder: <strong>${esc(task.title)}</strong> is due tomorrow (${esc(fmtDT(task.deadline))}).</p>`,
   });
 
-export const sendTaskOverdue = (toEmail, name, task, isAssignee) =>
+export const sendTaskOverdue = (to, name, task, isAssignee) =>
   send({
-    to: toEmail,
-    subject: `🚨 Task overdue: ${task.title}`,
-    html: `<p>Hi ${name},</p>
-           <p><strong>${task.title}</strong> is overdue (deadline was ${new Date(task.deadline).toLocaleString()}).</p>
+    to,
+    subject: `Task overdue: ${task.title}`,
+    html: `<p>Hi ${esc(name)},</p>
+           <p><strong>${esc(task.title)}</strong> is overdue (deadline was ${esc(fmtDT(task.deadline))}).</p>
            ${isAssignee ? '<p>Please update its status.</p>' : ''}`,
+  });
+
+export const sendLeaveApplied = (to, approverName, applicantName, leave) =>
+  send({
+    to,
+    subject: `Leave request from ${applicantName}`,
+    html: `<p>Hi ${esc(approverName)},</p>
+           <p><strong>${esc(applicantName)}</strong> requested ${esc(leave.totalDays)} day(s) of ${esc(leave.leaveType)} leave
+              (${esc(fmtD(leave.startDate))} – ${esc(fmtD(leave.endDate))}).</p>
+           <p><strong>Reason:</strong> ${esc(leave.reason)}</p>
+           <p>Please review it in EMS.</p>`,
+  });
+
+export const sendLeaveReviewed = (to, name, leave, action, note) =>
+  send({
+    to,
+    subject: `Your leave was ${action === 'approve' ? 'approved' : 'rejected'}`,
+    html: `<p>Hi ${esc(name)},</p>
+           <p>Your ${esc(leave.leaveType)} leave (${esc(fmtD(leave.startDate))} – ${esc(fmtD(leave.endDate))})
+              was <strong>${action === 'approve' ? 'approved' : 'rejected'}</strong>.</p>
+           ${note ? `<p><strong>Note:</strong> ${esc(note)}</p>` : ''}`,
   });

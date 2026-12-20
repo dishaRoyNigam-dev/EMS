@@ -17,6 +17,9 @@ const leaveSchema = new mongoose.Schema(
     endDate: { type: Date, required: true },
     totalDays: { type: Number, required: true, min: 1 },
     reason: { type: String, required: true, maxlength: 500 },
+    // Snapshot at apply-time — decides who may approve (see utils/permissions.js)
+    applicantRole: { type: String, enum: ['admin', 'team_lead', 'employee'], default: 'employee' },
+    autoApproved: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected', 'cancelled'],
@@ -29,5 +32,7 @@ const leaveSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+leaveSchema.index({ employeeId: 1, startDate: 1, endDate: 1 });
 
 export default mongoose.model('Leave', leaveSchema);

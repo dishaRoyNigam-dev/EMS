@@ -12,6 +12,7 @@ import {
   IconMegaphone,
   IconMenu,
   IconSalary,
+  IconShield,
   IconTasks,
 } from '../components/Icons';
 
@@ -24,6 +25,7 @@ const nav = [
   { to: '/me/announcements', label: 'Announcements', icon: IconMegaphone },
   { to: '/me/holidays', label: 'Holidays', icon: IconHoliday },
   { to: '/me/directory', label: 'Directory', icon: IconDirectory },
+  { to: '/me/password', label: 'Change Password', icon: IconShield },
 ];
 
 const portalLabelFor = (role) =>
