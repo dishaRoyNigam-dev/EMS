@@ -25,6 +25,7 @@ import EmployeeAnnouncementsPage from './pages/employee/AnnouncementsPage';
 import EmployeeHolidaysPage from './pages/employee/HolidaysPage';
 import MySalaryPage from './pages/employee/MySalaryPage';
 import DirectoryPage from './pages/shared/DirectoryPage';
+import NotFoundPage from './pages/NotFoundPage';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
