@@ -18,9 +18,10 @@ const MAX_SESSIONS = 5;
 
 const cookieOptions = () => ({
   httpOnly: true,
-  secure: env.IS_PROD || env.COOKIE_SAMESITE === 'none',
-  sameSite: env.COOKIE_SAMESITE,
-  path: '/api/auth',
+  secure: env.NODE_ENV === 'production',        // production mein true
+  sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',  // production mein 'none'
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+  path: '/',
 });
 
 const setRefreshCookie = (res, token) =>
@@ -37,13 +38,13 @@ const buildUserPayload = async (user) => {
     role: user.role,
     employee: employee
       ? {
-          id: employee._id,
-          employeeId: employee.employeeId,
-          firstName: employee.firstName,
-          lastName: employee.lastName,
-          designation: employee.designation,
-          teamLeadId: employee.teamLeadId || null,
-        }
+        id: employee._id,
+        employeeId: employee.employeeId,
+        firstName: employee.firstName,
+        lastName: employee.lastName,
+        designation: employee.designation,
+        teamLeadId: employee.teamLeadId || null,
+      }
       : null,
   };
 };
