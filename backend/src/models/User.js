@@ -26,6 +26,15 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     passwordChangedAt: { type: Date },
     lastLogin: { type: Date },
+
+    // 🔒 Refresh token rotation + grace window (Q14/Q16 fix)
+    // Current active refresh token
+    refreshToken: { type: String, select: false, index: true },
+
+    // Previous refresh token kept for 30s grace window — handles
+    // React StrictMode double-mount and multi-tab concurrent refresh
+    previousRefreshToken: { type: String, select: false, index: true },
+    previousRefreshTokenExpiresAt: { type: Date, select: false },
   },
   { timestamps: true }
 );
@@ -38,6 +47,13 @@ userSchema.pre('save', async function () {
 
 userSchema.methods.comparePassword = function (candidate) {
   return bcrypt.compare(candidate, this.password);
+};
+
+// Optional helper — password change ke baad purane JWT ko invalid karne ke liye
+userSchema.methods.isPasswordChangedAfter = function (jwtIssuedAt) {
+  if (!this.passwordChangedAt || !jwtIssuedAt) return false;
+  const changedAt = Math.floor(this.passwordChangedAt.getTime() / 1000);
+  return changedAt > jwtIssuedAt;
 };
 
 export default mongoose.model('User', userSchema);

@@ -15,17 +15,20 @@ import {
 
 const REFRESH_COOKIE = 'refreshToken';
 const MAX_SESSIONS = 5;
+const REFRESH_GRACE_MS = 30 * 1000; // 30s grace for StrictMode / multi-tab
 
 const cookieOptions = () => ({
   httpOnly: true,
-  secure: env.NODE_ENV === 'production',        // production mein true
-  sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',  // production mein 'none'
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-  path: '/',
+  secure: env.IS_PROD || env.COOKIE_SAMESITE === 'none',
+  sameSite: env.COOKIE_SAMESITE,
+  path: '/api/auth',
 });
 
 const setRefreshCookie = (res, token) =>
-  res.cookie(REFRESH_COOKIE, token, { ...cookieOptions(), expires: refreshExpiryDate(token) });
+  res.cookie(REFRESH_COOKIE, token, {
+    ...cookieOptions(),
+    expires: refreshExpiryDate(token),
+  });
 
 // Constant-time-ish login: always run one bcrypt compare, even for unknown emails
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
@@ -51,9 +54,22 @@ const buildUserPayload = async (user) => {
 
 /** Store a hashed session; keep only the newest MAX_SESSIONS per user. */
 const addSession = async (userId, token) => {
-  await Session.create({ userId, tokenHash: hashToken(token), expiresAt: refreshExpiryDate(token) });
-  const stale = await Session.find({ userId }).sort({ createdAt: -1 }).skip(MAX_SESSIONS).select('_id').lean();
-  if (stale.length) await Session.deleteMany({ _id: { $in: stale.map((x) => x._id) } });
+  await Session.create({
+    userId,
+    tokenHash: hashToken(token),
+    expiresAt: refreshExpiryDate(token),
+  });
+
+  const stale = await Session.find({ userId })
+    .sort({ createdAt: -1 })
+    .skip(MAX_SESSIONS)
+    .select('_id')
+    .lean();
+
+  if (stale.length) {
+    await Session.deleteMany({ _id: { $in: stale.map((x) => x._id) } });
+  }
+
   await User.updateOne({ _id: userId }, { lastLogin: new Date() });
 };
 
@@ -62,19 +78,31 @@ export const login = catchAsync(async (req, res) => {
   const { email, password } = req.body;
 
   const user = await User.findOne({ email }).select('+password');
-  const ok = await (user ? user.comparePassword(password) : bcrypt.compare(password, DUMMY_HASH));
+  const ok = await (user
+    ? user.comparePassword(password)
+    : bcrypt.compare(password, DUMMY_HASH));
+
   if (!user || !ok) throw new ApiError(401, 'Invalid email or password');
-  if (!user.isActive) throw new ApiError(403, 'Account is deactivated. Contact admin.');
+  if (!user.isActive) {
+    throw new ApiError(403, 'Account is deactivated. Contact admin.');
+  }
 
   const accessToken = generateAccessToken(user);
   const refreshToken = generateRefreshToken(user);
   await addSession(user._id, refreshToken);
   setRefreshCookie(res, refreshToken);
 
-  res.json({ success: true, accessToken, user: await buildUserPayload(user) });
+  res.json({
+    success: true,
+    accessToken,
+    user: await buildUserPayload(user),
+  });
 });
 
-// POST /api/auth/refresh — rotates the refresh token (one-time use)
+// POST /api/auth/refresh
+// Session-based rotation with 30s grace window:
+// - Matches current tokenHash OR previousTokenHash (within grace)
+// - Atomic rotation via findOneAndUpdate to guard concurrent requests
 export const refresh = catchAsync(async (req, res) => {
   const token = req.cookies?.[REFRESH_COOKIE];
   if (!token) throw new ApiError(401, 'No refresh token');
@@ -83,32 +111,77 @@ export const refresh = catchAsync(async (req, res) => {
   try {
     decoded = verifyRefreshToken(token);
   } catch {
-    res.clearCookie(REFRESH_COOKIE, cookieOptions());
     throw new ApiError(401, 'Invalid or expired refresh token');
   }
 
-  const user = await User.findById(decoded.id);
-  if (!user) throw new ApiError(401, 'Invalid refresh token');
-  if (!user.isActive) throw new ApiError(403, 'Account is deactivated');
+  const tokenHash = hashToken(token);
+  const now = new Date();
 
-  // Atomic consume: findOneAndDelete lets exactly ONE concurrent request win
-  const consumed = await Session.findOneAndDelete({
-    userId: user._id,
-    tokenHash: hashToken(token),
-    expiresAt: { $gt: new Date() },
+  // 1. Look up session matching current token OR previous (grace) token
+  const session = await Session.findOne({
+    userId: decoded.id,
+    $or: [
+      { tokenHash },
+      {
+        previousTokenHash: tokenHash,
+        previousTokenExpiresAt: { $gt: now },
+      },
+    ],
   });
-  if (!consumed) {
-    res.clearCookie(REFRESH_COOKIE, cookieOptions());
-    throw new ApiError(401, 'Refresh token is no longer valid');
+
+  if (!session) {
+    // Neither current nor in grace window -> invalid / reused / tampered
+    throw new ApiError(401, 'Refresh token mismatch');
   }
 
-  const newRefresh = generateRefreshToken(user);
-  await addSession(user._id, newRefresh);
+  const user = await User.findById(decoded.id);
+  if (!user || !user.isActive) {
+    throw new ApiError(403, 'Account is deactivated');
+  }
 
-  setRefreshCookie(res, newRefresh);
+  // 2. If this is the current token, attempt atomic rotation
+  if (session.tokenHash === tokenHash) {
+    const newRefreshToken = generateRefreshToken(user);
+    const newTokenHash = hashToken(newRefreshToken);
+
+    const updated = await Session.findOneAndUpdate(
+      { _id: session._id, tokenHash }, // atomic guard against race
+      {
+        $set: {
+          previousTokenHash: tokenHash,
+          previousTokenExpiresAt: new Date(now.getTime() + REFRESH_GRACE_MS),
+          tokenHash: newTokenHash,
+          expiresAt: refreshExpiryDate(newRefreshToken),
+        },
+      },
+      { new: true }
+    );
+
+    if (updated) {
+      // We won the race — rotate cookie
+      setRefreshCookie(res, newRefreshToken);
+    } else {
+      // Lost the race: a concurrent request already rotated this exact token.
+      // Re-check whether our token is now the grace token.
+      const freshSession = await Session.findById(session._id);
+      const inGrace =
+        freshSession &&
+        freshSession.previousTokenHash === tokenHash &&
+        freshSession.previousTokenExpiresAt > now;
+
+      if (!inGrace) {
+        throw new ApiError(401, 'Refresh token mismatch');
+      }
+      // Grace match — do NOT rotate again, do NOT overwrite cookie
+    }
+  }
+  // Else: session matched previousTokenHash within grace — grace match.
+  // Do NOT rotate again; just issue a new access token.
+
+  const accessToken = generateAccessToken(user);
   res.json({
     success: true,
-    accessToken: generateAccessToken(user),
+    accessToken,
     user: await buildUserPayload(user),
   });
 });
@@ -132,13 +205,16 @@ export const me = catchAsync(async (req, res) => {
 export const changePassword = catchAsync(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   const user = await User.findById(req.user._id).select('+password');
+
   if (!(await user.comparePassword(currentPassword))) {
     throw new ApiError(400, 'Current password is incorrect');
   }
 
-  user.password = newPassword; // hashed in pre-save, also stamps passwordChangedAt
+  user.password = newPassword; // hashed in pre-save, stamps passwordChangedAt
   await user.save();
-  await Session.deleteMany({ userId: user._id }); // sign out every other device
+
+  // Sign out every other device
+  await Session.deleteMany({ userId: user._id });
 
   // Keep this device logged in with a fresh session
   const refreshToken = generateRefreshToken(user);
